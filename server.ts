@@ -25,6 +25,14 @@ async function startServer() {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
+      optimizeDeps: {
+        // Middleware-mode server never receives the CLI --force flag, and its
+        // dep pre-bundle for @react-three/drei can commit incomplete (only the
+        // .map is written), causing a 504 "Outdated Optimize Dep". Force a
+        // clean optimize and pre-bundle the R3F stack up front.
+        force: true,
+        include: ["@react-three/drei", "@react-three/fiber", "three"],
+      },
     });
     app.use(vite.middlewares);
   } else {
