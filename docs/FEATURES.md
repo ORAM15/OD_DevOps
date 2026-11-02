@@ -12,8 +12,8 @@ Status reflects the active application code, not the full requested roadmap. Ver
 | Production, crops, processing, and repeatable village orders | Implemented | Gold and Elixir production plus crop/processed-good economy. |
 | Scout training and expedition | Implemented as a deterministic fictional simulation | No external systems are contacted. |
 | BuildPower, Data, and Containers resource economy | Partially implemented | BuildPower is active; Data and Containers are not yet in the active save model. |
-| Builder count, queues, and Builder AI | Not implemented in active game | Legacy reference component uses a different Firestore model and is not integrated. |
-| Daily missions and UTC reset | Implemented; automated checks pass | Harvest, order, and construction events progress UTC missions; rewards are claimed once and stored in local/cloud saves. |
+| Builder count, construction/upgrade queue, and Builder AI | Implemented; automated checks pass | Two saved builders, FIFO job assignment, timed upgrades, and deterministic Resource/Level/Balanced priorities with visible decision reasons and 3D workers. |
+| Daily missions and UTC reset | Implemented; automated checks pass | Harvest, order, construction, and upgrade events progress UTC missions; rewards are claimed once and stored in local/cloud saves. |
 | Clan membership, roles, rankings, and contributions | Not implemented in active game | Legacy panel is not connected to the active store or secured clan data. |
 | Repository fork operation | Not implemented in active game | No GitHub fork is performed or claimed. |
 | Jenkins pipeline | Implemented as deterministic server-side game simulation with a Pipeline Workshop UI; automated and HTTP checks pass | Runs are in-memory and explicitly labelled `simulation`; no Jenkins server is contacted. |

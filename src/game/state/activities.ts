@@ -10,8 +10,9 @@ import {
 export interface ActivityBuilding {
   type: string;
   level: number;
-  status: 'active' | 'constructing';
+  status: 'active' | 'constructing' | 'queued';
   underConstructionUntil: number | null;
+  pendingUpgradeLevel?: number | null;
 }
 
 export interface ExpeditionReadiness {
@@ -125,8 +126,8 @@ export function calculateProduction(
       if (building.type === 'townhall') continue;
       const definition = BUILDING_CATALOG[building.type as keyof typeof BUILDING_CATALOG] as BuildingDefinition | undefined;
       if (!definition) continue;
-      const level = Math.max(1, building.level || 1);
       const completed = building.status === 'constructing' && building.underConstructionUntil !== null && building.underConstructionUntil <= at;
+      const level = Math.max(1, (completed && building.pendingUpgradeLevel ? building.pendingUpgradeLevel : building.level) || 1);
       const online = building.status === 'active' || completed;
       if (!online) continue;
 

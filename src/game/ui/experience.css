@@ -258,6 +258,24 @@
 .daily-mission-track i { display: block; height: 100%; border-radius: inherit; background: #91ae69; transition: width .2s ease; }
 .daily-claim-button { min-width: 62px; padding: 6px; border: 1px solid #d8e2c8; border-radius: 7px; background: #edf3e5; color: #6c8656; font-size: 8px; font-weight: 900; cursor: pointer; }
 .daily-claim-button:disabled { opacity: .55; cursor: default; }
+.builder-management { display: grid; gap: 7px; margin-top: 10px; padding: 10px; border: 1px solid #dce3d2; border-radius: 11px; background: #f3f6ed; }
+.builder-heading, .builder-heading>span { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
+.builder-heading>span { justify-content: flex-start; color: #748b5f; }
+.builder-heading b { font-size: 8px; letter-spacing: .65px; }
+.builder-heading small { color: #8a8e76; font-size: 8px; }
+.builder-ai-toggle { display: flex; align-items: center; gap: 7px; padding: 7px; border: 1px solid #e0e2d6; border-radius: 8px; background: #fff; color: #777966; text-align: left; cursor: pointer; }
+.builder-ai-toggle>span { display: grid; flex: 1; gap: 2px; }
+.builder-ai-toggle b { font-size: 9px; }
+.builder-ai-toggle small { color: #9a9a84; font-size: 8px; }
+.builder-ai-toggle strong { color: #9c987d; font-size: 8px; }
+.builder-ai-toggle.enabled { border-color: #c8d8b6; background: #edf5e5; color: #6a8953; }
+.builder-priorities { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; }
+.builder-priorities button { display: flex; justify-content: center; align-items: center; gap: 3px; padding: 5px 2px; border: 1px solid #e4e4d9; border-radius: 7px; background: #fafaf5; color: #888a76; font-size: 7px; font-weight: 800; cursor: pointer; }
+.builder-priorities button.selected { border-color: #c9d9b5; background: #e8f0dd; color: #67834f; }
+.builder-queue-list { display: grid; gap: 4px; padding: 7px; border-radius: 7px; background: rgba(255,255,255,.7); }
+.builder-queue-list>small { margin-bottom: 2px; color: #9b8b62; font-size: 7px; font-weight: 900; letter-spacing: .55px; }
+.builder-queue-list>span { color: #777965; font-size: 8px; line-height: 1.35; }
+.builder-queue-list>.builder-log-entry { color: #96927d; }
 @media (max-width: 700px) {
   .farm-plot-grid, .recipe-grid { grid-template-columns: 1fr; }
   .farm-plot-card { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; }

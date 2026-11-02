@@ -7,7 +7,8 @@ import { calculateProduction, evaluateExpedition, settleExpedition, utcDayKey, t
 // Isolated from the legacy UserStats schema: persisted under slice1_players/{uid}.
 
 export type SliceBuildingType = 'townhall' | BuildingId;
-export type BuildingStatus = 'active' | 'constructing';
+export type BuildingStatus = 'active' | 'constructing' | 'queued';
+export type BuilderAiPriority = 'resource' | 'level' | 'balanced';
 
 export interface ChapterProgress {
   lessonSections: string[];
@@ -39,6 +40,10 @@ export interface SliceBuilding {
   underConstructionUntil: number | null;
   /** total construction duration in ms, for progress rendering */
   constructionDuration: number | null;
+  /** next level being built, when this construction is an upgrade */
+  pendingUpgradeLevel?: number | null;
+  /** insertion time for a queued builder order */
+  builderQueuedAt?: number | null;
 }
 
 export interface FarmPlot {
@@ -75,6 +80,7 @@ export const CICD_COST = 200;
 export const CICD_CONSTRUCTION_MS = 20000;
 export const CICD_MISSION_REWARD = 300;
 export const INITIAL_BUILDPOWER = 500;
+export const STARTING_BUILDER_COUNT = 2;
 export const GIT_COST = BUILDING_CATALOG.git_base.buildPowerCost;
 export const SAVE_SCHEMA_VERSION = 6;
 const LOCAL_SAVE_KEY = 'clashing-devtools-village-v1';
@@ -92,7 +98,7 @@ function initialChapterProgress(): Record<ChapterId, ChapterProgress> {
 }
 
 function emptyDailyMissionProgress(): Record<DailyMissionId, number> {
-  return { harvest_crops: 0, fulfill_order: 0, finish_construction: 0 };
+  return { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0 };
 }
 
 type DailyMissionState = Pick<PersistShape, 'dailyMissionDay' | 'dailyMissionProgress' | 'dailyMissionClaimed'>;
@@ -129,6 +135,40 @@ function dailyMissionReward(s: PersistShape, missionId: DailyMissionId, now: num
   };
 }
 
+export function chooseBuilderAiUpgrade(buildings: SliceBuilding[], buildPower: number, gold: number, priority: BuilderAiPriority): { building: SliceBuilding; reason: string } | null {
+  const candidates = buildings.filter((building) => building.type !== 'townhall'
+    && building.status === 'active'
+    && building.level < BUILDING_UPGRADE_RULES.maxLevel
+    && buildPower >= BUILDING_UPGRADE_RULES.buildPowerPerLevel * building.level
+    && gold >= BUILDING_UPGRADE_RULES.goldPerLevel * building.level);
+  if (priority === 'resource') {
+    const resourceBuildings = new Set<SliceBuildingType>(['gold_mine', 'elixir_collector', 'gold_storage', 'elixir_storage', 'crop_farm', 'processing_workshop']);
+    const resourceCandidates = candidates.filter((building) => resourceBuildings.has(building.type));
+    resourceCandidates.sort((a, b) => {
+      const resourceValue = (building: SliceBuilding) => building.type === 'gold_mine' || building.type === 'elixir_collector' ? 5
+        : building.type === 'crop_farm' || building.type === 'processing_workshop' ? 4 : 3;
+      return resourceValue(b) - resourceValue(a) || a.level - b.level || a.id.localeCompare(b.id);
+    });
+    return resourceCandidates[0] ? { building: resourceCandidates[0], reason: 'improves village resource production or storage' } : null;
+  }
+  if (priority === 'level') {
+    candidates.sort((a, b) => a.level - b.level || a.id.localeCompare(b.id));
+    return candidates[0] ? { building: candidates[0], reason: 'raises one of the village’s lowest-level structures' } : null;
+  }
+  const efficiency = (building: SliceBuilding) => {
+    const value = building.type === 'gold_mine' || building.type === 'elixir_collector' ? 10
+      : building.type === 'crop_farm' || building.type === 'processing_workshop' ? 8
+        : building.type === 'gold_storage' || building.type === 'elixir_storage' ? 6 : 3;
+    return value / (BUILDING_UPGRADE_RULES.buildPowerPerLevel + BUILDING_UPGRADE_RULES.goldPerLevel) / building.level;
+  };
+  candidates.sort((a, b) => efficiency(b) - efficiency(a) || a.level - b.level || a.id.localeCompare(b.id));
+  return candidates[0] ? { building: candidates[0], reason: 'has the strongest deterministic value per upgrade cost' } : null;
+}
+
+function appendBuilderLog(log: string[], message: string): string[] {
+  return [...log, message].slice(-12);
+}
+
 export interface PersistShape {
   schemaVersion: number;
   buildPower: number;
@@ -161,6 +201,10 @@ export interface PersistShape {
   dailyMissionDay: string;
   dailyMissionProgress: Record<DailyMissionId, number>;
   dailyMissionClaimed: DailyMissionId[];
+  builderCount: number;
+  builderAiEnabled: boolean;
+  builderAiPriority: BuilderAiPriority;
+  builderActivityLog: string[];
 }
 
 interface SliceState extends PersistShape {
@@ -190,6 +234,8 @@ interface SliceState extends PersistShape {
   claimGitMission: () => Promise<boolean>;
   claimCicdMission: () => Promise<boolean>;
   claimDailyMission: (missionId: DailyMissionId, now?: number) => Promise<boolean>;
+  setBuilderAiEnabled: (enabled: boolean) => void;
+  setBuilderAiPriority: (priority: BuilderAiPriority) => void;
   markLessonSection: (chapter: ChapterId, sectionId: string) => boolean;
   completeChallengeStep: (chapter: ChapterId, choiceId: string) => string;
   answerQuiz: (chapter: ChapterId, questionId: string, answerId: string) => void;
@@ -262,6 +308,10 @@ function makeInitial(now = Date.now()): PersistShape {
     dailyMissionDay: utcDayKey(now),
     dailyMissionProgress: emptyDailyMissionProgress(),
     dailyMissionClaimed: [],
+    builderCount: STARTING_BUILDER_COUNT,
+    builderAiEnabled: false,
+    builderAiPriority: 'balanced',
+    builderActivityLog: [],
   };
 }
 
@@ -298,6 +348,10 @@ function serialize(s: SliceState): PersistShape {
     dailyMissionDay: s.dailyMissionDay,
     dailyMissionProgress: s.dailyMissionProgress,
     dailyMissionClaimed: s.dailyMissionClaimed,
+    builderCount: s.builderCount,
+    builderAiEnabled: s.builderAiEnabled,
+    builderAiPriority: s.builderAiPriority,
+    builderActivityLog: s.builderActivityLog,
   };
 }
 
@@ -324,7 +378,25 @@ function normalizeBuildings(value: unknown, fallback: SliceBuilding[]): SliceBui
   const headquarters = valid.find((building) => building.type === 'townhall') ?? fallback[0];
   const otherBuildings = valid.filter((building) => building.type !== 'townhall');
   const level = Number.isFinite(headquarters.level) ? Math.max(1, Math.floor(headquarters.level)) : 1;
-  return [{ ...headquarters, type: 'townhall', level, status: 'active', underConstructionUntil: null, constructionDuration: null }, ...otherBuildings];
+  const normalizeBuilding = (building: SliceBuilding): SliceBuilding => {
+    const status: BuildingStatus = building.status === 'constructing' ? 'constructing' : building.status === 'queued' ? 'queued' : 'active';
+    const pendingUpgradeLevel = Number.isInteger(building.pendingUpgradeLevel) && building.pendingUpgradeLevel! > building.level && building.pendingUpgradeLevel! <= BUILDING_UPGRADE_RULES.maxLevel
+      ? building.pendingUpgradeLevel!
+      : null;
+    return {
+      ...building,
+      level: Number.isFinite(building.level) ? Math.max(1, Math.floor(building.level)) : 1,
+      status,
+      underConstructionUntil: status === 'constructing' && Number.isFinite(building.underConstructionUntil) ? building.underConstructionUntil : null,
+      constructionDuration: Number.isFinite(building.constructionDuration) ? Math.max(1, Math.floor(building.constructionDuration!)) : null,
+      pendingUpgradeLevel: status !== 'active' ? pendingUpgradeLevel : null,
+      builderQueuedAt: status === 'queued' && Number.isFinite(building.builderQueuedAt) ? building.builderQueuedAt : null,
+    };
+  };
+  return [
+    { ...headquarters, type: 'townhall', level, status: 'active', underConstructionUntil: null, constructionDuration: null, pendingUpgradeLevel: null, builderQueuedAt: null },
+    ...otherBuildings.map(normalizeBuilding),
+  ];
 }
 
 function normalizeChapterProgress(value: unknown): Record<ChapterId, ChapterProgress> {
@@ -436,6 +508,14 @@ export function normalizeSave(value: Partial<PersistShape> | undefined, fallback
     dailyMissionDay: today,
     dailyMissionProgress,
     dailyMissionClaimed,
+    builderCount: Math.min(5, Math.max(1, Math.floor(numberOr(source.builderCount, fallback.builderCount)))),
+    builderAiEnabled: Boolean(source.builderAiEnabled ?? fallback.builderAiEnabled),
+    builderAiPriority: source.builderAiPriority === 'resource' || source.builderAiPriority === 'level' || source.builderAiPriority === 'balanced'
+      ? source.builderAiPriority
+      : fallback.builderAiPriority,
+    builderActivityLog: Array.isArray(source.builderActivityLog)
+      ? source.builderActivityLog.filter((entry): entry is string => typeof entry === 'string').slice(-12)
+      : fallback.builderActivityLog,
   };
 }
 
@@ -621,7 +701,15 @@ export const useGame = create<SliceState>((set, get) => ({
       const migrated = normalizeSave(data, base);
       set({ ...migrated, userId, localMode: false, loaded: true, placing: null, selectedId: null, claimPending: false, actionPending: false });
       if (!snap.exists()) await setDoc(ref, base);
-      else if ((data.schemaVersion ?? 0) < SAVE_SCHEMA_VERSION) await setDoc(ref, migrated, { merge: true });
+      else if ((data.schemaVersion ?? 0) < SAVE_SCHEMA_VERSION
+        || !Number.isFinite(data.builderCount)
+        || typeof data.builderAiEnabled !== 'boolean'
+        || (data.builderAiPriority !== 'resource' && data.builderAiPriority !== 'level' && data.builderAiPriority !== 'balanced')
+        || !Array.isArray(data.builderActivityLog)
+        || Boolean((data.dailyMissionDay || data.dailyMissionProgress || data.dailyMissionClaimed)
+          && (!data.dailyMissionDay || !data.dailyMissionProgress || typeof data.dailyMissionProgress.upgrade_building !== 'number' || !Array.isArray(data.dailyMissionClaimed)))) {
+        await setDoc(ref, migrated, { merge: true });
+      }
       if (generation !== initGeneration) return;
       lastProductionPersistAt = Date.now();
       get().tick();
@@ -681,7 +769,7 @@ export const useGame = create<SliceState>((set, get) => ({
     const existing = state.buildings.find((building) => building.type === type);
     if (existing) {
       set({ selectedId: existing.id, placing: null });
-      return `${BUILDING_CATALOG[type].name} is ${existing.status === 'active' ? 'already online' : 'already under construction'}.`;
+      return `${BUILDING_CATALOG[type].name} is ${existing.status === 'active' ? 'already online' : existing.status === 'queued' ? 'waiting in the builder queue' : 'already under construction'}.`;
     }
     const requirement = buildingRequirementError(state, type);
     if (requirement) return requirement;
@@ -712,21 +800,26 @@ export const useGame = create<SliceState>((set, get) => ({
     if (!isPlacementValid(state.buildings, gridX, gridY, type)) return;
     const now = Date.now();
     const definition = BUILDING_CATALOG[type];
+    const hasBuilder = state.buildings.filter((building) => building.status === 'constructing').length < state.builderCount;
     const building: SliceBuilding = {
       id: `${type}-${now}-${gridX}-${gridY}`,
       type,
       gridX,
       gridY,
       level: 1,
-      status: 'constructing',
-      underConstructionUntil: now + definition.constructionMs,
+      status: hasBuilder ? 'constructing' : 'queued',
+      underConstructionUntil: hasBuilder ? now + definition.constructionMs : null,
       constructionDuration: definition.constructionMs,
+      pendingUpgradeLevel: null,
+      builderQueuedAt: hasBuilder ? null : now,
     };
+    const builderActivityLog = appendBuilderLog(state.builderActivityLog, `${hasBuilder ? 'Started' : 'Queued'} ${definition.name} construction${hasBuilder ? '.' : ' because all builders are busy.'}`);
     set({
       buildings: [...state.buildings, building],
       buildPower: Math.max(0, state.buildPower - definition.buildPowerCost),
       placing: null,
       selectedId: building.id,
+      builderActivityLog,
       guideStep: type === 'git_base' ? 'constructing' : type === 'pipeline_workshop' ? 'cicdConstructing' : state.guideStep,
     });
     get().persist();
@@ -1485,13 +1578,37 @@ export const useGame = create<SliceState>((set, get) => ({
     const buildPowerCost = BUILDING_UPGRADE_RULES.buildPowerPerLevel * building.level;
     const goldCost = BUILDING_UPGRADE_RULES.goldPerLevel * building.level;
     if (state.buildPower < buildPowerCost || state.gold < goldCost) return `Upgrade costs ${buildPowerCost} BuildPower and ${goldCost} Gold. You have ${Math.floor(state.buildPower)} BuildPower and ${Math.floor(state.gold)} Gold.`;
+    const now = Date.now();
+    const duration = BUILDING_UPGRADE_RULES.constructionMsPerLevel * building.level;
+    const hasBuilder = state.buildings.filter((item) => item.status === 'constructing').length < state.builderCount;
+    const builderActivityLog = appendBuilderLog(state.builderActivityLog, `${hasBuilder ? 'Started' : 'Queued'} ${BUILDING_CATALOG[building.type].name} upgrade to level ${building.level + 1}${hasBuilder ? '.' : ' because all builders are busy.'}`);
     set({
-      buildings: state.buildings.map((item) => item.id === building.id ? { ...item, level: item.level + 1 } : item),
+      buildings: state.buildings.map((item) => item.id === building.id ? {
+        ...item,
+        status: hasBuilder ? 'constructing' : 'queued',
+        underConstructionUntil: hasBuilder ? now + duration : null,
+        constructionDuration: duration,
+        pendingUpgradeLevel: building.level + 1,
+        builderQueuedAt: hasBuilder ? null : now,
+      } : item),
       buildPower: state.buildPower - buildPowerCost,
       gold: state.gold - goldCost,
+      builderActivityLog,
     });
     get().persist();
-    return `${BUILDING_CATALOG[building.type].name} upgraded to level ${building.level + 1}.`;
+    return `${BUILDING_CATALOG[building.type].name} upgrade to level ${building.level + 1} ${hasBuilder ? 'started' : 'added to the builder queue'}.`;
+  },
+
+  setBuilderAiEnabled: (enabled) => {
+    set({ builderAiEnabled: enabled });
+    get().persist();
+    if (enabled) get().tick();
+  },
+
+  setBuilderAiPriority: (priority) => {
+    if (priority !== 'resource' && priority !== 'level' && priority !== 'balanced') return;
+    set({ builderAiPriority: priority });
+    get().persist();
   },
 
   select: (id) => set({ selectedId: id }),
@@ -1501,18 +1618,39 @@ export const useGame = create<SliceState>((set, get) => ({
   tick: (now = Date.now()) => {
     const s = get();
     let changed = false;
-    const newlyConstructed = s.buildings.filter((building) => building.status === 'constructing' && building.underConstructionUntil && now >= building.underConstructionUntil).length;
-    const daily = newlyConstructed
-      ? recordDailyMissionEvent(s, 'finish_construction', newlyConstructed, now)
-      : dailyMissionStateFor(s, now);
-    const dailyMissionChanged = daily.dailyMissionDay !== s.dailyMissionDay || newlyConstructed > 0;
-    const buildings = s.buildings.map((b) => {
-      if (b.status === 'constructing' && b.underConstructionUntil && now >= b.underConstructionUntil) {
-        changed = true;
-        return { ...b, status: 'active' as BuildingStatus, underConstructionUntil: null };
+    const finished = s.buildings.filter((building) => building.status === 'constructing' && building.underConstructionUntil !== null && now >= building.underConstructionUntil);
+    const newlyConstructed = finished.filter((building) => !building.pendingUpgradeLevel).length;
+    const newlyUpgraded = finished.filter((building) => Boolean(building.pendingUpgradeLevel)).length;
+    let daily = dailyMissionStateFor(s, now);
+    if (newlyConstructed) daily = recordDailyMissionEvent(daily, 'finish_construction', newlyConstructed, now);
+    if (newlyUpgraded) daily = recordDailyMissionEvent(daily, 'upgrade_building', newlyUpgraded, now);
+    const dailyMissionChanged = daily.dailyMissionDay !== s.dailyMissionDay || newlyConstructed > 0 || newlyUpgraded > 0;
+    let builderActivityLog = s.builderActivityLog;
+    let buildings = s.buildings.map((building) => {
+      if (building.status !== 'constructing' || building.underConstructionUntil === null || now < building.underConstructionUntil) return building;
+      changed = true;
+      if (building.pendingUpgradeLevel) {
+        builderActivityLog = appendBuilderLog(builderActivityLog, `Completed ${BUILDING_CATALOG[building.type as BuildingId].name} upgrade to level ${building.pendingUpgradeLevel}.`);
+        return { ...building, level: building.pendingUpgradeLevel, pendingUpgradeLevel: null, status: 'active' as const, underConstructionUntil: null, constructionDuration: null, builderQueuedAt: null };
       }
-      return b;
+      builderActivityLog = appendBuilderLog(builderActivityLog, `Completed ${BUILDING_CATALOG[building.type as BuildingId].name} construction.`);
+      return { ...building, status: 'active' as const, underConstructionUntil: null, constructionDuration: null, builderQueuedAt: null };
     });
+
+    // Assign newly free builders to queued orders in the order they were placed.
+    let freeBuilders = Math.max(0, s.builderCount - buildings.filter((building) => building.status === 'constructing').length);
+    const queuedBuildings = buildings.filter((building) => building.status === 'queued')
+      .sort((a, b) => (a.builderQueuedAt ?? 0) - (b.builderQueuedAt ?? 0) || a.id.localeCompare(b.id));
+    for (const queued of queuedBuildings) {
+      if (freeBuilders < 1) break;
+      const duration = queued.constructionDuration ?? BUILDING_CATALOG[queued.type as BuildingId].constructionMs;
+      buildings = buildings.map((building) => building.id === queued.id
+        ? { ...building, status: 'constructing' as const, underConstructionUntil: now + duration, constructionDuration: duration, builderQueuedAt: null }
+        : building);
+      builderActivityLog = appendBuilderLog(builderActivityLog, `Started queued ${BUILDING_CATALOG[queued.type as BuildingId].name} order.`);
+      freeBuilders -= 1;
+      changed = true;
+    }
     const patch: Partial<SliceState> = {};
     if (dailyMissionChanged) Object.assign(patch, daily);
     if (s.scoutTrainingUntil !== null && now >= s.scoutTrainingUntil) {
@@ -1523,12 +1661,38 @@ export const useGame = create<SliceState>((set, get) => ({
     const gitDone = buildings.some((b) => b.type === 'git_base' && b.status === 'active');
     const cicdDone = buildings.some((b) => b.type === 'pipeline_workshop' && b.status === 'active');
     const production = calculateProduction(s.buildings, s.gold, s.elixir, s.lastProductionAt, now);
+    let currentBuildPower = s.buildPower;
+    let currentGold = production.gold;
+    let currentElixir = production.elixir;
+    if (s.builderAiEnabled && buildings.filter((building) => building.status === 'constructing').length < s.builderCount) {
+      const choice = chooseBuilderAiUpgrade(buildings, currentBuildPower, currentGold, s.builderAiPriority);
+      if (choice) {
+        const targetLevel = choice.building.level + 1;
+        const buildPowerCost = BUILDING_UPGRADE_RULES.buildPowerPerLevel * choice.building.level;
+        const goldCost = BUILDING_UPGRADE_RULES.goldPerLevel * choice.building.level;
+        const duration = BUILDING_UPGRADE_RULES.constructionMsPerLevel * choice.building.level;
+        buildings = buildings.map((building) => building.id === choice.building.id ? {
+          ...building,
+          status: 'constructing' as const,
+          underConstructionUntil: now + duration,
+          constructionDuration: duration,
+          pendingUpgradeLevel: targetLevel,
+          builderQueuedAt: null,
+        } : building);
+        currentBuildPower -= buildPowerCost;
+        currentGold -= goldCost;
+        builderActivityLog = appendBuilderLog(builderActivityLog, `Builder AI (${s.builderAiPriority}) selected ${BUILDING_CATALOG[choice.building.type].name} level ${targetLevel}: ${choice.reason}.`);
+        changed = true;
+      }
+    }
     if (changed) patch.buildings = buildings;
     if (changed || production.rates.gold > 0 || production.rates.elixir > 0) {
       patch.lastProductionAt = now;
-      patch.gold = production.gold;
-      patch.elixir = production.elixir;
+      patch.buildPower = currentBuildPower;
+      patch.gold = currentGold;
+      patch.elixir = currentElixir;
     }
+    if (builderActivityLog !== s.builderActivityLog) patch.builderActivityLog = builderActivityLog;
     if (gitDone && !s.missionGitComplete) {
       patch.missionGitComplete = true;
       // only advance the guide if the player hasn't moved past it

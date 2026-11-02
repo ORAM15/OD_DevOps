@@ -1,7 +1,7 @@
 import React from 'react';
-import { useGame, chapterAccessRequirement, chapterRequirements, headquartersLevel, type QuizResult } from '@/src/game/state/slice';
+import { useGame, chapterAccessRequirement, chapterRequirements, headquartersLevel, type BuilderAiPriority, type QuizResult } from '@/src/game/state/slice';
 import { BASE_STORAGE_CAPACITY, BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CROPS, DAILY_MISSIONS, FARM_RULES, PLAYER_LEVEL_XP_THRESHOLDS, PROCESSING_RECIPES, VILLAGE_ORDERS, playerLevelForXp, type BuildingDefinition, type BuildingId, type ChapterId, type CropId, type DailyMissionId, type OrderId, type ProcessedGoodId } from '@/src/game/content/definitions';
-import { ArrowRight, ArrowUpCircle, BookOpen, Box, CheckCircle2, Coins, Cpu, Crosshair, Droplets, Gift, GitBranch, GraduationCap, Hammer, Lock, Rotate3D, Swords, Timer, Trees, Users, Workflow, X, Zap } from 'lucide-react';
+import { ArrowRight, ArrowUpCircle, BookOpen, Bot, Box, CheckCircle2, Coins, Cpu, Crosshair, Droplets, Gift, GitBranch, GraduationCap, Hammer, Layers, Lock, Rotate3D, Settings2, Swords, Timer, Trees, Users, Workflow, X, Zap } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 import { MentorSystem, MentorTeachingNote } from '@/src/game/ui/Mentor';
 import { OrchestrationModal } from '@/src/game/ui/OrchestrationModal';
@@ -73,6 +73,14 @@ function MissionPanel({onOpenLearning,onOpenBuildings,onOpenExpedition}:{onOpenL
   const dailyMissionProgress = useGame((s) => s.dailyMissionProgress);
   const dailyMissionClaimed = useGame((s) => s.dailyMissionClaimed);
   const claimDailyMission = useGame((s) => s.claimDailyMission);
+  const builderCount = useGame((s) => s.builderCount);
+  const builderBusy = buildings.filter((building) => building.status === 'constructing').length;
+  const builderQueue = buildings.filter((building) => building.status === 'queued').sort((a,b) => (a.builderQueuedAt ?? 0) - (b.builderQueuedAt ?? 0));
+  const builderAiEnabled = useGame((s) => s.builderAiEnabled);
+  const builderAiPriority = useGame((s) => s.builderAiPriority);
+  const builderActivityLog = useGame((s) => s.builderActivityLog);
+  const setBuilderAiEnabled = useGame((s) => s.setBuilderAiEnabled);
+  const setBuilderAiPriority = useGame((s) => s.setBuilderAiPriority);
   const pending = useGame((s) => s.actionPending);
   const claimPending = useGame((s) => s.claimPending);
   const ready = requirements.length === 0;
@@ -100,6 +108,14 @@ function MissionPanel({onOpenLearning,onOpenBuildings,onOpenExpedition}:{onOpenL
           <button type="button" className="daily-claim-button" disabled={!complete || claimedToday || claimPending || pending} onClick={() => { void claimDailyMission(id); }}>{claimedToday ? 'Claimed' : complete ? 'Claim' : 'In progress'}</button>
         </article>;
       })}
+    </div>
+    <div className="builder-management">
+      <div className="builder-heading"><span><Bot size={14}/><b>BUILDER MANAGEMENT</b></span><small>{Math.max(0,builderCount-builderBusy)} available · {builderBusy} busy</small></div>
+      <button type="button" className={cn('builder-ai-toggle',builderAiEnabled&&'enabled')} onClick={()=>setBuilderAiEnabled(!builderAiEnabled)}><Settings2 size={13}/><span><b>Builder AI</b><small>{builderAiEnabled?'Automation enabled':'Automation paused'}</small></span><strong>{builderAiEnabled?'ON':'OFF'}</strong></button>
+      <div className="builder-priorities" aria-label="Builder AI priority">
+        {([{id:'resource',label:'Resources',icon:<Zap size={11}/>,hint:'production'}, {id:'level',label:'Lowest level',icon:<Layers size={11}/>,hint:'level first'}, {id:'balanced',label:'Balanced',icon:<Settings2 size={11}/>,hint:'value/cost'}] as const).map((item)=> <button key={item.id} type="button" className={cn(builderAiPriority===item.id&&'selected')} aria-pressed={builderAiPriority===item.id} onClick={()=>setBuilderAiPriority(item.id as BuilderAiPriority)} title={`Prioritize ${item.hint}`}>{item.icon}{item.label}</button>)}
+      </div>
+      {(builderQueue.length>0||builderActivityLog.length>0)&&<div className="builder-queue-list"><small>CONSTRUCTION &amp; UPGRADE QUEUE</small>{builderQueue.map((building)=><span key={building.id}>{BUILDING_CATALOG[building.type as BuildingId].name}{building.pendingUpgradeLevel?` · upgrade to Lv ${building.pendingUpgradeLevel}`:' · construction'}</span>)}{builderActivityLog.slice(-2).reverse().map((entry,index)=><span className="builder-log-entry" key={`${index}-${entry}`}>{entry}</span>)}</div>}
     </div>
     <button type="button" className="expedition-open-button" onClick={onOpenExpedition}><Swords size={14}/><span><b>Training &amp; expeditions</b><small>Optional repeatable single-player activity</small></span><ArrowRight size={14}/></button>
   </section>;
@@ -234,9 +250,9 @@ function TechPanel({onOpenLearning,onShowInspection}:{onOpenLearning:OpenLearnin
   const dockerYard = buildings.find((building) => building.type === 'docker_yard');
   const hq = headquartersLevel(buildings);
   const activeChapter: ChapterId = hq >= 3 ? 'docker' : hq >= 2 ? 'cicd' : 'git';
-  const gitStatus = !git ? 'Build Git Base' : git.status === 'constructing' ? 'Under construction' : !gitClaimed ? 'Claim First Sprint reward' : chapterProgress.git.rewardClaimed ? 'Chapter complete' : 'Learning chapter';
-  const cicdStatus = hq < 2 ? 'Requires HQ 2' : !workshop ? 'Build Pipeline Workshop' : workshop.status === 'constructing' ? 'Under construction' : !cicdClaimed ? 'Claim CI/CD milestone' : chapterProgress.cicd.rewardClaimed ? 'Chapter complete' : 'Learning chapter';
-  const dockerStatus = hq < 3 ? 'Requires HQ 3' : !dockerYard ? 'Build Docker Yard' : dockerYard.status === 'constructing' ? 'Under construction' : chapterProgress.docker.rewardClaimed ? 'Chapter complete' : 'Learning chapter';
+  const gitStatus = !git ? 'Build Git Base' : git.status === 'queued' ? 'Waiting for a builder' : git.status === 'constructing' ? 'Under construction' : !gitClaimed ? 'Claim First Sprint reward' : chapterProgress.git.rewardClaimed ? 'Chapter complete' : 'Learning chapter';
+  const cicdStatus = hq < 2 ? 'Requires HQ 2' : !workshop ? 'Build Pipeline Workshop' : workshop.status === 'queued' ? 'Waiting for a builder' : workshop.status === 'constructing' ? 'Under construction' : !cicdClaimed ? 'Claim CI/CD milestone' : chapterProgress.cicd.rewardClaimed ? 'Chapter complete' : 'Learning chapter';
+  const dockerStatus = hq < 3 ? 'Requires HQ 3' : !dockerYard ? 'Build Docker Yard' : dockerYard.status === 'queued' ? 'Waiting for a builder' : dockerYard.status === 'constructing' ? 'Under construction' : chapterProgress.docker.rewardClaimed ? 'Chapter complete' : 'Learning chapter';
   return <aside className="tech-card"><div className="tech-title"><Workflow size={16}/><span>DEVOPS ROADMAP</span></div>
     <button type="button" className={cn('tech-step',gitClaimed&&chapterProgress.git.rewardClaimed?'done':'ready')} onClick={() => onOpenLearning('lesson','git')}><span className="tech-dot"><GitBranch size={14}/></span><span><b>Git Fundamentals</b><small>{gitStatus}</small></span>{chapterProgress.git.rewardClaimed&&<CheckCircle2 size={15}/>}</button>
     <button type="button" className={cn('tech-step',hq>=2?'ready':'locked')} onClick={() => onOpenLearning('lesson','cicd')}><span className="tech-dot">{hq>=2?<Workflow size={14}/>:<Lock size={13}/>}</span><span><b>CI / CD · Jenkins</b><small>{cicdStatus}</small></span>{chapterProgress.cicd.rewardClaimed&&<CheckCircle2 size={15}/>}</button>
@@ -354,7 +370,7 @@ function BuildingCatalogModal({onClose}:{onClose:()=>void}) {
       return <article className={cn('catalog-building',lockedReason&&!building&&'catalog-locked')} key={buildingType}>
         <div className="catalog-building-icon">{definition.chapter==='git'?<GitBranch size={18}/>:definition.chapter==='docker'?<Box size={18}/>:<Workflow size={18}/>}</div>
         <div className="catalog-building-copy"><h3>{definition.name}</h3><p>{definition.purpose}</p><small>{definition.buildPowerCost} BP · {definition.constructionMs/1000}s{definition.produces?` · +${definition.productionPerSecond}/s ${definition.produces}`:''}{definition.capacityBonus?` · +${definition.capacityBonus} capacity`:''}</small>
-          {building&&<small className="building-state">{building.status==='active'?'Online':'Construction in progress'}</small>}
+          {building&&<small className="building-state">{building.status==='active'?'Online':building.status==='queued'?'Waiting in builder queue':building.pendingUpgradeLevel?`Upgrade to level ${building.pendingUpgradeLevel} in progress`:'Construction in progress'}</small>}
           {lockedReason&&!building&&<small className="prerequisite-text"><Lock size={11}/>{lockedReason}</small>}
         </div>
         <button className="catalog-action" onClick={()=>handleBuild(buildingType)}>{building?'Inspect':lockedReason?'Why locked?':'Place'}</button>
@@ -387,13 +403,13 @@ function BuildingInspector({onOpenLearning,onOpenEconomy,onOpenOrchestration,onS
   return <aside className="inspector-card">
     <div className="inspector-heading"><div><small>BUILDING INSPECTION</small><strong>{hq?'Main Repository · Headquarters':definition?.name}</strong></div><button onClick={()=>clearSelection(null)} aria-label="Close building inspection"><X size={15}/></button></div>
     <p>{hq?'Permanent village headquarters and chapter progression authority.':definition?.purpose}</p>
-    <div className="inspector-status">{hq?`Headquarters level ${building.level}`:building.status==='constructing'?'Under construction':`Online · Level ${building.level}`}</div>
+    <div className="inspector-status">{hq?`Headquarters level ${building.level}`:building.status==='queued'?`In builder queue${building.pendingUpgradeLevel?` - Upgrade to level ${building.pendingUpgradeLevel}`:''}`:building.status==='constructing'?building.pendingUpgradeLevel?`Upgrading to level ${building.pendingUpgradeLevel}`:'Under construction':`Online · Level ${building.level}`}</div>
     {!hq&&definition?.produces&&<small className="inspector-stat">Produces +{(definition.productionPerSecond??0)*building.level}/second at this level. Current village rate: +{definition.produces==='gold'?goldRate:elixirRate}/second.</small>}
     {!hq&&definition?.capacityBonus&&<small className="inspector-stat">Adds {definition.capacityBonus*building.level} resource capacity at this level.</small>}
     {!hq&&(building.type==='crop_farm'||building.type==='processing_workshop')&&<button className="secondary-action inspector-action" onClick={onOpenEconomy}>Open farm, workshop &amp; orders</button>}
     {!hq&&buildingUpgradeCost&&<>
       <small className="inspector-stat">Next level improves this buildingâ€™s production, storage, crop growth, or processing speed.</small>
-      <button className="secondary-action inspector-action" onClick={()=>setFeedback(upgradeBuilding(building.id)??`Upgraded ${definition?.name} to level ${building.level+1}.`)}>Upgrade Â· {buildingUpgradeCost.buildPower} BP Â· {buildingUpgradeCost.gold} Gold</button>
+      <button className="secondary-action inspector-action" disabled={building.status!=='active'} onClick={()=>setFeedback(upgradeBuilding(building.id)??`Upgrade started for ${definition?.name}.`)}>Upgrade · {buildingUpgradeCost.buildPower} BP · {buildingUpgradeCost.gold} Gold</button>
     </>}
     {!hq&&!buildingUpgradeCost&&<small className="inspector-stat">Maximum building level reached.</small>}
     {!hq&&building.type==='git_base'&&<button className="secondary-action inspector-action" onClick={()=>onOpenLearning('lesson','git')}>Open Git chapter</button>}

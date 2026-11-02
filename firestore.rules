@@ -10,13 +10,16 @@ service cloud.firestore {
 
       function validBuilding(building) {
         return building is map
-          && building.keys().hasOnly(['id', 'type', 'gridX', 'gridY', 'level', 'status', 'underConstructionUntil', 'constructionDuration'])
+          && building.keys().hasOnly(['id', 'type', 'gridX', 'gridY', 'level', 'status', 'underConstructionUntil', 'constructionDuration', 'pendingUpgradeLevel', 'builderQueuedAt'])
           && building.id is string
           && building.type in ['townhall', 'git_base', 'gold_mine', 'gold_storage', 'elixir_collector', 'elixir_storage', 'crop_farm', 'processing_workshop', 'pipeline_workshop', 'docker_yard', 'automation_guild']
           && building.gridX is int && building.gridX >= 0 && building.gridX < 17
           && building.gridY is int && building.gridY >= 0 && building.gridY < 17
           && building.level is int && building.level >= 1 && building.level <= 10
-          && building.status in ['active', 'constructing'];
+          && building.status in ['active', 'constructing', 'queued']
+          && (!building.keys().hasAny(['pendingUpgradeLevel']) || building.pendingUpgradeLevel == null
+            || (building.pendingUpgradeLevel is int && building.pendingUpgradeLevel >= building.level + 1 && building.pendingUpgradeLevel <= 3))
+          && (!building.keys().hasAny(['builderQueuedAt']) || building.builderQueuedAt == null || building.builderQueuedAt is number);
       }
 
       function validGameSave(data) {
@@ -27,7 +30,8 @@ service cloud.firestore {
             'expeditionCompletions', 'expeditionAttemptsToday', 'expeditionDay', 'lastExpeditionAt',
             'lastExpeditionResult', 'cropSeeds', 'cropInventory', 'processedInventory', 'farmPlots',
             'processingJob', 'cropHarvests', 'ordersFulfilled', 'dailyMissionDay',
-            'dailyMissionProgress', 'dailyMissionClaimed'
+            'dailyMissionProgress', 'dailyMissionClaimed', 'builderCount', 'builderAiEnabled',
+            'builderAiPriority', 'builderActivityLog'
           ])
           && data.schemaVersion == 6
           && data.buildPower is number && data.buildPower >= 0 && data.buildPower <= 1000000000
@@ -47,13 +51,20 @@ service cloud.firestore {
               && data.dailyMissionDay is string
               && data.dailyMissionDay.matches('^\\d{4}-\\d{2}-\\d{2}$')
               && data.dailyMissionProgress is map
-              && data.dailyMissionProgress.keys().hasOnly(['harvest_crops', 'fulfill_order', 'finish_construction'])
-              && data.dailyMissionProgress.keys().hasAll(['harvest_crops', 'fulfill_order', 'finish_construction'])
+              && data.dailyMissionProgress.keys().hasOnly(['harvest_crops', 'fulfill_order', 'finish_construction', 'upgrade_building'])
+              && data.dailyMissionProgress.keys().hasAll(['harvest_crops', 'fulfill_order', 'finish_construction', 'upgrade_building'])
               && data.dailyMissionProgress.harvest_crops is int && data.dailyMissionProgress.harvest_crops >= 0 && data.dailyMissionProgress.harvest_crops <= 3
               && data.dailyMissionProgress.fulfill_order is int && data.dailyMissionProgress.fulfill_order >= 0 && data.dailyMissionProgress.fulfill_order <= 1
               && data.dailyMissionProgress.finish_construction is int && data.dailyMissionProgress.finish_construction >= 0 && data.dailyMissionProgress.finish_construction <= 1
-              && data.dailyMissionClaimed is list && data.dailyMissionClaimed.size() <= 3
-              && data.dailyMissionClaimed.hasOnly(['harvest_crops', 'fulfill_order', 'finish_construction'])));
+              && data.dailyMissionProgress.upgrade_building is int && data.dailyMissionProgress.upgrade_building >= 0 && data.dailyMissionProgress.upgrade_building <= 1
+              && data.dailyMissionClaimed is list && data.dailyMissionClaimed.size() <= 4
+              && data.dailyMissionClaimed.hasOnly(['harvest_crops', 'fulfill_order', 'finish_construction', 'upgrade_building'])))
+          && (!data.keys().hasAny(['builderCount', 'builderAiEnabled', 'builderAiPriority', 'builderActivityLog'])
+            || (data.keys().hasAll(['builderCount', 'builderAiEnabled', 'builderAiPriority', 'builderActivityLog'])
+              && data.builderCount is int && data.builderCount >= 1 && data.builderCount <= 5
+              && data.builderAiEnabled is bool
+              && data.builderAiPriority in ['resource', 'level', 'balanced']
+              && data.builderActivityLog is list && data.builderActivityLog.size() <= 12));
       }
 
       allow get: if isOwner();

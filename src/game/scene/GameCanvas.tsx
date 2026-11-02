@@ -103,7 +103,7 @@ function GitBase({ b, selected, onSelect, suppressAnnotations }: { b: SliceBuild
     <mesh position={[0,2.75,0]} castShadow><coneGeometry args={[2,1.5,4]} /><meshStandardMaterial color="#5e9b70" flatShading /></mesh>
     <mesh position={[0,1.55,1.32]}><boxGeometry args={[0.6,0.8,0.08]} /><meshStandardMaterial color="#8b623f" /></mesh>
     {selected && !suppressAnnotations && <SelectionRing radius={2.7} color="#5da96a" />}
-    <BuildingAnnotation position={[0,b.status === 'constructing' ? 4 : 3.7,0]} visible={!suppressAnnotations && (selected || b.status === 'constructing')} progress={b.status === 'constructing'}>{b.status === 'constructing' ? `BUILDING ${Math.round(progress*100)}%` : 'GIT BASE'}</BuildingAnnotation>
+    <BuildingAnnotation position={[0,b.status === 'constructing' ? 4 : 3.7,0]} visible={!suppressAnnotations && (selected || b.status !== 'active')} progress={b.status === 'constructing'}>{b.status === 'queued' ? 'QUEUED' : b.status === 'constructing' ? b.pendingUpgradeLevel ? `UPGRADE LV ${b.pendingUpgradeLevel} · ${Math.round(progress*100)}%` : `BUILDING ${Math.round(progress*100)}%` : 'GIT BASE'}</BuildingAnnotation>
   </group>;
 }
 
@@ -127,7 +127,7 @@ function PipelineWorkshop({ b, selected, onSelect, suppressAnnotations }: { b: S
     <mesh position={[1.15,1.45,1.82]} castShadow><boxGeometry args={[0.8,1.05,0.22]} /><meshStandardMaterial color="#d9aa56" /></mesh>
     <mesh position={[0,1.55,1.96]}><boxGeometry args={[1.9,0.22,0.08]} /><meshStandardMaterial color="#d97756" /></mesh>
     {selected && !suppressAnnotations && <SelectionRing radius={3.8} color="#629bc5" />}
-    <BuildingAnnotation position={[0,b.status === 'constructing' ? 4.3 : 4.1,0]} visible={!suppressAnnotations && (selected || b.status === 'constructing')} progress={b.status === 'constructing'}>{b.status === 'constructing' ? `BUILDING ${Math.round(progress*100)}%` : 'PIPELINE WORKSHOP'}</BuildingAnnotation>
+    <BuildingAnnotation position={[0,b.status === 'constructing' ? 4.3 : 4.1,0]} visible={!suppressAnnotations && (selected || b.status !== 'active')} progress={b.status === 'constructing'}>{b.status === 'queued' ? 'QUEUED' : b.status === 'constructing' ? b.pendingUpgradeLevel ? `UPGRADE LV ${b.pendingUpgradeLevel} · ${Math.round(progress*100)}%` : `BUILDING ${Math.round(progress*100)}%` : 'PIPELINE WORKSHOP'}</BuildingAnnotation>
   </group>;
 }
 
@@ -201,7 +201,7 @@ function EconomyBuilding({ b, selected, onSelect, suppressAnnotations }: { b: Sl
       <mesh position={[0,2.35,0]} castShadow><cylinderGeometry args={[0.34,0.42,0.72,7]} /><meshStandardMaterial color="#8c7960" /></mesh>
     </>}
     {selected && !suppressAnnotations && <SelectionRing radius={2.7} color={color} />}
-    <BuildingAnnotation position={[0,b.status === 'constructing' ? 3.5 : 3.1,0]} visible={!suppressAnnotations && (selected || b.status === 'constructing')} progress={b.status === 'constructing'}>{b.status === 'constructing' ? `BUILDING ${Math.round(progress*100)}%` : name.toUpperCase()}</BuildingAnnotation>
+    <BuildingAnnotation position={[0,b.status === 'constructing' ? 3.5 : 3.1,0]} visible={!suppressAnnotations && (selected || b.status !== 'active')} progress={b.status === 'constructing'}>{b.status === 'queued' ? 'QUEUED' : b.status === 'constructing' ? b.pendingUpgradeLevel ? `UPGRADE LV ${b.pendingUpgradeLevel} · ${Math.round(progress*100)}%` : `BUILDING ${Math.round(progress*100)}%` : name.toUpperCase()}</BuildingAnnotation>
   </group>;
 }
 
@@ -226,6 +226,23 @@ function PlacementLayer({ suppressAnnotations }: { suppressAnnotations: boolean 
   </group>;
 }
 
+function BuilderWorker({ building }: { building: SliceBuilding }) {
+  const worker = useRef<THREE.Group>(null);
+  const [x,,z] = gridToWorld(building.gridX, building.gridY);
+  const phase = useMemo(() => [...building.id].reduce((sum, character) => sum + character.charCodeAt(0), 0) % 628 / 100, [building.id]);
+  useFrame(({ clock }) => {
+    if (!worker.current) return;
+    const angle = clock.elapsedTime * 1.2 + phase;
+    worker.current.position.set(x + Math.cos(angle) * 3, 0, z + Math.sin(angle) * 3);
+    worker.current.rotation.y = -angle + Math.PI / 2;
+  });
+  return <group ref={worker}>
+    <mesh position={[0,0.65,0]} castShadow><capsuleGeometry args={[0.28,0.55,4,8]} /><meshStandardMaterial color="#477e71" roughness={0.9}/></mesh>
+    <mesh position={[0,1.18,0]} castShadow><sphereGeometry args={[0.27,10,8]}/><meshStandardMaterial color="#e8ba8a" roughness={0.9}/></mesh>
+    <mesh position={[0,1.42,0]} castShadow><cylinderGeometry args={[0.29,0.31,0.12,8]}/><meshStandardMaterial color="#edc95c" roughness={0.8}/></mesh>
+  </group>;
+}
+
 function Scene({ suppressAnnotations }: { suppressAnnotations: boolean }) {
   const buildings=useGame((s)=>s.buildings); const selectedId=useGame((s)=>s.selectedId); const select=useGame((s)=>s.select);
   return <>
@@ -233,6 +250,7 @@ function Scene({ suppressAnnotations }: { suppressAnnotations: boolean }) {
     <hemisphereLight args={['#effbff','#77934f',2.1]} /><directionalLight position={[-22,32,18]} intensity={2.3} castShadow shadow-mapSize={[1024,1024]} />
     <Terrain/><Props/><PlacementLayer suppressAnnotations={suppressAnnotations}/>
     {buildings.map((b)=><group key={b.id}>{b.type==='townhall'?<Headquarters b={b} selected={selectedId===b.id} onSelect={()=>select(b.id)} suppressAnnotations={suppressAnnotations}/>:b.type==='git_base'?<GitBase b={b} selected={selectedId===b.id} onSelect={()=>select(b.id)} suppressAnnotations={suppressAnnotations}/>:b.type==='pipeline_workshop'?<PipelineWorkshop b={b} selected={selectedId===b.id} onSelect={()=>select(b.id)} suppressAnnotations={suppressAnnotations}/>:<EconomyBuilding b={b} selected={selectedId===b.id} onSelect={()=>select(b.id)} suppressAnnotations={suppressAnnotations}/>}</group>)}
+    {buildings.filter((building) => building.status === 'constructing').map((building) => <BuilderWorker key={`builder-${building.id}`} building={building}/>) }
     <CameraRig />
   </>;
 }

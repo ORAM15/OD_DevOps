@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { evaluateExpedition, calculateProduction, resolveExpedition, settleExpedition, utcDayKey, type ExpeditionReadiness } from './activities';
-import { BUILDING_CATALOG, CHAPTERS, CROPS, EXPEDITION_RULES, FARM_RULES, PROCESSING_RECIPES } from '../content/definitions';
-import { isPlacementValid, normalizeSave, SAVE_SCHEMA_VERSION, useGame } from './slice';
+import { BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CROPS, EXPEDITION_RULES, FARM_RULES, PROCESSING_RECIPES } from '../content/definitions';
+import { chooseBuilderAiUpgrade, isPlacementValid, normalizeSave, SAVE_SCHEMA_VERSION, useGame } from './slice';
 
 const timestamp = Date.UTC(2026, 9, 12, 12);
 const readyState: ExpeditionReadiness = {
@@ -291,7 +291,7 @@ test('daily missions track real village actions, grant rewards once, and reset a
     buildings: [...initial.buildings, farm, construction],
     farmPlots: Array.from({ length: FARM_RULES.plotCount }, () => ({ cropId: 'wheat' as const, plantedAt: now - CROPS.wheat.growthMs, readyAt: now })),
     dailyMissionDay: utcDayKey(now),
-    dailyMissionProgress: { harvest_crops: 0, fulfill_order: 0, finish_construction: 0 },
+    dailyMissionProgress: { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0 },
     dailyMissionClaimed: [],
     lastProductionAt: now,
   });
@@ -314,7 +314,7 @@ test('daily missions track real village actions, grant rewards once, and reset a
 
   useGame.getState().tick(nextDay);
   assert.equal(useGame.getState().dailyMissionDay, utcDayKey(nextDay));
-  assert.deepEqual(useGame.getState().dailyMissionProgress, { harvest_crops: 0, fulfill_order: 0, finish_construction: 0 });
+  assert.deepEqual(useGame.getState().dailyMissionProgress, { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0 });
   assert.deepEqual(useGame.getState().dailyMissionClaimed, []);
 });
 
@@ -357,17 +357,75 @@ test('processing consumes crop inputs once, completes from timestamps, and produ
   assert.equal(PROCESSING_RECIPES.flour.durationMs, 10_000);
 });
 
-test('building upgrades spend once and change resource production and farm speed', () => {
+test('building upgrades occupy builders, complete on timers, and change production and farm speed', () => {
   const initial = normalizeSave(undefined);
+  const now = Date.now();
   const mine = { id: 'mine-upgrade', type: 'gold_mine' as const, gridX: 3, gridY: 6, level: 1, status: 'active' as const, underConstructionUntil: null, constructionDuration: null };
   const farm = { id: 'farm-upgrade', type: 'crop_farm' as const, gridX: 11, gridY: 6, level: 1, status: 'active' as const, underConstructionUntil: null, constructionDuration: null };
-  useGame.setState({ ...initial, localMode: true, loaded: true, userId: null, actionPending: false, claimPending: false, buildings: [...initial.buildings, mine, farm], buildPower: 80, gold: 160 });
-  assert.match(useGame.getState().upgradeBuilding(mine.id) ?? '', /level 2/);
+  useGame.setState({ ...initial, localMode: true, loaded: true, userId: null, actionPending: false, claimPending: false, buildings: [...initial.buildings, mine, farm], buildPower: 80, gold: 160, lastProductionAt: now });
+  assert.match(useGame.getState().upgradeBuilding(mine.id) ?? '', /upgrade to level 2 started/);
   assert.equal(useGame.getState().gold, 80);
-  assert.equal(calculateProduction(useGame.getState().buildings, 0, 0, timestamp, timestamp + 1_000).rates.gold, 2);
-  assert.match(useGame.getState().upgradeBuilding(farm.id) ?? '', /level 2/);
+  assert.equal(useGame.getState().buildings.find((building) => building.id === mine.id)?.level, 1);
+  useGame.getState().tick(useGame.getState().buildings.find((building) => building.id === mine.id)!.underConstructionUntil!);
+  assert.equal(useGame.getState().buildings.find((building) => building.id === mine.id)?.level, 2);
+  assert.equal(calculateProduction(useGame.getState().buildings, 0, 0, now, now + 1_000).rates.gold, 2);
+  assert.match(useGame.getState().upgradeBuilding(farm.id) ?? '', /upgrade to level 2 started/);
   assert.equal(useGame.getState().buildPower, 0);
-  assert.match(useGame.getState().plantCrop(0, 'wheat', timestamp) ?? '', /ready in 6 seconds/);
+  const farmFinish = useGame.getState().buildings.find((building) => building.id === farm.id)!.underConstructionUntil!;
+  useGame.getState().tick(farmFinish);
+  assert.equal(useGame.getState().buildings.find((building) => building.id === farm.id)?.level, 2);
+  assert.match(useGame.getState().plantCrop(0, 'wheat', farmFinish) ?? '', /ready in 6 seconds/);
+});
+
+test('builder queue starts the oldest order when a builder becomes free', () => {
+  const initial = normalizeSave(undefined);
+  const now = Date.now();
+  const mine = { id: 'queue-mine', type: 'gold_mine' as const, gridX: 3, gridY: 6, level: 1, status: 'active' as const, underConstructionUntil: null, constructionDuration: null };
+  const farm = { id: 'queue-farm', type: 'crop_farm' as const, gridX: 11, gridY: 6, level: 1, status: 'active' as const, underConstructionUntil: null, constructionDuration: null };
+  useGame.setState({ ...initial, localMode: true, loaded: true, userId: null, actionPending: false, claimPending: false, builderCount: 1, buildings: [...initial.buildings, mine, farm], buildPower: 80, gold: 160, lastProductionAt: now });
+  assert.match(useGame.getState().upgradeBuilding(mine.id) ?? '', /started/);
+  assert.match(useGame.getState().upgradeBuilding(farm.id) ?? '', /builder queue/);
+  assert.equal(useGame.getState().buildings.filter((building) => building.status === 'constructing').length, 1);
+  assert.equal(useGame.getState().buildings.find((building) => building.id === farm.id)?.status, 'queued');
+  assert.equal(useGame.getState().gold, 0);
+  useGame.getState().tick(useGame.getState().buildings.find((building) => building.id === mine.id)!.underConstructionUntil!);
+  assert.equal(useGame.getState().buildings.find((building) => building.id === mine.id)?.level, 2);
+  assert.equal(useGame.getState().buildings.find((building) => building.id === farm.id)?.status, 'constructing');
+  assert.equal(useGame.getState().buildings.filter((building) => building.status === 'queued').length, 0);
+});
+
+test('new construction waits in the queue without taking a builder or losing its reserved tile', () => {
+  const initial = normalizeSave(undefined);
+  const now = Date.now();
+  const busyMine = { id: 'busy-mine', type: 'gold_mine' as const, gridX: 2, gridY: 13, level: 1, status: 'constructing' as const, underConstructionUntil: now + 2_000, constructionDuration: 5_000 };
+  const busyFarm = { id: 'busy-farm', type: 'crop_farm' as const, gridX: 13, gridY: 8, level: 1, status: 'constructing' as const, underConstructionUntil: now + 4_000, constructionDuration: 6_000 };
+  useGame.setState({ ...initial, localMode: true, loaded: true, userId: null, actionPending: false, claimPending: false, builderCount: 2, buildings: [...initial.buildings, busyMine, busyFarm], buildPower: 500, placing: 'git_base', guideStep: 'placeGit', lastProductionAt: now });
+  useGame.getState().placeBuilding(2, 2);
+  const queued = useGame.getState().buildings.find((building) => building.type === 'git_base');
+  assert.equal(queued?.status, 'queued');
+  assert.equal(queued?.underConstructionUntil, null);
+  assert.equal(useGame.getState().buildPower, 450);
+  assert.equal(isPlacementValid(useGame.getState().buildings, 2, 2, 'git_base'), false);
+  const queueStart = busyFarm.underConstructionUntil!;
+  useGame.getState().tick(queueStart);
+  const started = useGame.getState().buildings.find((building) => building.type === 'git_base');
+  assert.equal(started?.status, 'constructing');
+  assert.equal(started?.underConstructionUntil, queueStart + BUILDING_CATALOG.git_base.constructionMs);
+});
+
+test('Builder AI chooses deterministic explainable upgrades and respects its selected priority', () => {
+  const initial = normalizeSave(undefined);
+  const now = Date.now();
+  const mine = { id: 'ai-mine', type: 'gold_mine' as const, gridX: 3, gridY: 6, level: 1, status: 'active' as const, underConstructionUntil: null, constructionDuration: null };
+  const farm = { id: 'ai-farm', type: 'crop_farm' as const, gridX: 11, gridY: 6, level: 1, status: 'active' as const, underConstructionUntil: null, constructionDuration: null };
+  assert.equal(chooseBuilderAiUpgrade([farm, mine], 1_000, 1_000, 'resource')?.building.id, mine.id);
+  assert.equal(chooseBuilderAiUpgrade([{ ...mine, level: 2 }, farm], 1_000, 1_000, 'level')?.building.id, farm.id);
+  useGame.setState({ ...initial, localMode: true, loaded: true, userId: null, actionPending: false, claimPending: false, builderCount: 1, buildings: [...initial.buildings, mine, farm], buildPower: 80, gold: 160, lastProductionAt: now, builderAiPriority: 'resource' });
+  useGame.getState().setBuilderAiEnabled(true);
+  assert.equal(useGame.getState().buildings.find((building) => building.id === mine.id)?.pendingUpgradeLevel, 2);
+  assert.equal(useGame.getState().buildPower, 40);
+  assert.ok(useGame.getState().gold >= 80 && useGame.getState().gold < 81);
+  assert.match(useGame.getState().builderActivityLog.at(-1) ?? '', /selected Gold Mine level 2: improves village resource production/);
 });
 
 test('local Scout training charges once and completes from its saved finish timestamp', async () => {

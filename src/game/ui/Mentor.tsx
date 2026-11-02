@@ -64,7 +64,7 @@ function actionForNextStep(state: GameSnapshot): MentorMoment['primary'] {
   const hq = headquartersLevel(state.buildings);
   const git = state.buildings.find((building) => building.type === 'git_base');
   if (!git) return { label: 'Open building catalogue', intent: { kind: 'open-buildings' } };
-  if (git.status === 'constructing') return { label: 'Inspect the Git Base', intent: { kind: 'select-building', buildingType: 'git_base' } };
+  if (git.status !== 'active') return { label: 'Inspect the Git Base', intent: { kind: 'select-building', buildingType: 'git_base' } };
   if (!state.missionGitClaimed) return state.missionGitComplete
     ? { label: `Claim +${GIT_MISSION_REWARD} BuildPower`, intent: { kind: 'claim-git' } }
     : { label: 'Inspect the Git Base', intent: { kind: 'select-building', buildingType: 'git_base' } };
@@ -80,7 +80,7 @@ function actionForNextStep(state: GameSnapshot): MentorMoment['primary'] {
   if (chapter === 'cicd' && building?.status === 'active' && !state.missionCicdClaimed && state.missionCicdComplete) {
     return { label: `Claim +${CICD_MISSION_REWARD} BuildPower`, intent: { kind: 'claim-cicd' } };
   }
-  if (chapter !== 'git' && (!building || building.status === 'constructing')) {
+  if (chapter !== 'git' && (!building || building.status !== 'active')) {
     const buildingType = building && building.type !== 'townhall' ? building.type : null;
     return { label: buildingType ? `Inspect ${BUILDING_CATALOG[buildingType].name}` : 'Open building catalogue', intent: buildingType ? { kind: 'select-building', buildingType } : { kind: 'open-buildings' } };
   }
@@ -123,9 +123,9 @@ export function currentMoment(state: GameSnapshot, welcomeKey?: string): MentorM
       ? { label: 'Continue placing Git Base', intent: { kind: 'dismiss' } }
       : { label: 'Open building catalogue', intent: { kind: 'open-buildings' } },
   };
-  if (git.status === 'constructing') return {
-    id: `next:git-construction:${git.id}`, title: 'The Git Base is taking shape',
-    message: 'Construction progress is saved with its finish time. When it completes, the First Sprint reward becomes available. You can orbit and zoom around the village while you wait.',
+  if (git.status !== 'active') return {
+    id: `next:git-construction:${git.id}`, title: git.status === 'queued' ? 'The Git Base is waiting for a builder' : 'The Git Base is taking shape',
+    message: git.status === 'queued' ? 'Both builders are occupied. The Git Base is reserved in the construction queue and will start when a builder is free.' : 'Construction progress is saved with its finish time. When it completes, the First Sprint reward becomes available. You can orbit and zoom around the village while you wait.',
     required: true,
     primary: { label: 'Inspect the Git Base', intent: { kind: 'select-building', buildingType: 'git_base' } },
   };
@@ -148,10 +148,10 @@ export function currentMoment(state: GameSnapshot, welcomeKey?: string): MentorM
   const progress = state.chapterProgress[chapter];
   if (chapter === 'cicd') {
     const workshop = state.buildings.find((item) => item.type === 'pipeline_workshop');
-    if (!workshop || workshop.status === 'constructing') return {
-      id: 'next:pipeline-workshop', title: workshop ? 'Pipeline Workshop under construction' : 'Build the Pipeline Workshop',
+    if (!workshop || workshop.status !== 'active') return {
+      id: 'next:pipeline-workshop', title: workshop ? workshop.status === 'queued' ? 'Pipeline Workshop is in the builder queue' : 'Pipeline Workshop under construction' : 'Build the Pipeline Workshop',
       message: workshop
-        ? 'The workshop is still building. It models the stages a CI/CD pipeline uses to check out source, build, test, and deliver a release.'
+        ? workshop.status === 'queued' ? 'The builders will start the workshop as soon as one is free. It models the stages a CI/CD pipeline uses to check out source, build, test, and deliver a release.' : 'The workshop is still building. It models the stages a CI/CD pipeline uses to check out source, build, test, and deliver a release.'
         : 'Town Hall 2 makes the Pipeline Workshop available. It models an automated path from source checkout through build, tests, and release delivery.',
       required: true,
       primary: workshop ? { label: 'Inspect the Pipeline Workshop', intent: { kind: 'select-building', buildingType: 'pipeline_workshop' } } : { label: 'Open building catalogue', intent: { kind: 'open-buildings' } },
@@ -171,10 +171,10 @@ export function currentMoment(state: GameSnapshot, welcomeKey?: string): MentorM
   }
   if (chapter === 'docker') {
     const yard = state.buildings.find((item) => item.type === 'docker_yard');
-    if (!yard || yard.status === 'constructing') return {
-      id: 'next:docker-yard', title: yard ? 'Docker Yard under construction' : 'Build the Docker Yard',
+    if (!yard || yard.status !== 'active') return {
+      id: 'next:docker-yard', title: yard ? yard.status === 'queued' ? 'Docker Yard is in the builder queue' : 'Docker Yard under construction' : 'Build the Docker Yard',
       message: yard
-        ? 'The Docker Yard is still building. It represents a place to learn image builds and isolated containers; the game does not run a Docker daemon.'
+        ? yard.status === 'queued' ? 'The builders will start the Docker Yard as soon as one is free. It represents a place to learn image builds and isolated containers; the game does not run a Docker daemon.' : 'The Docker Yard is still building. It represents a place to learn image builds and isolated containers; the game does not run a Docker daemon.'
         : 'Town Hall 3 and the completed CI/CD chapter make the Docker Yard available. Build it to unlock the container lesson.',
       required: true,
       primary: yard ? { label: 'Inspect the Docker Yard', intent: { kind: 'select-building', buildingType: 'docker_yard' } } : { label: 'Open building catalogue', intent: { kind: 'open-buildings' } },
