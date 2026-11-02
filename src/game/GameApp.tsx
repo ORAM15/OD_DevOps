@@ -1,73 +1,145 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, GoogleAuthProvider, User } from 'firebase/auth';
-import { auth } from '@/src/lib/firebase';
 import { useGame } from '@/src/game/state/slice';
 import { GameCanvas } from '@/src/game/scene/GameCanvas';
 import { GameUI } from '@/src/game/ui/GameUI';
+import type { GameOverlay } from '@/src/game/ui/overlay';
 import { LogIn, Loader2 } from 'lucide-react';
+
+function VillageScreen() {
+  const [overlay, setOverlay] = useState<GameOverlay>(null);
+  return <div className="game-screen">
+    <GameCanvas suppressAnnotations={overlay !== null} />
+    <GameUI overlay={overlay} onOverlayChange={setOverlay} />
+  </div>;
+}
 
 export default function GameApp() {
   const [user, setUser] = useState<User | null>(null);
   const [authResolved, setAuthResolved] = useState(false);
-  const loaded = useGame((s) => s.loaded);
-  const init = useGame((s) => s.init);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const initializedUser = useRef<string | null>(null);
+  const demoChosen = useRef(false);
+  const loaded = useGame((state) => state.loaded);
+  const init = useGame((state) => state.init);
+  const initDemo = useGame((state) => state.initDemo);
 
   useEffect(() => {
-    return onAuthStateChanged(auth, async (u) => {
-      setUser(u);
+    let mounted = true;
+    let unsubscribe = () => undefined;
+    void import('@/src/lib/firebase').then(({ auth }) => {
+      if (!mounted) return;
+      unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+        if (demoChosen.current) return;
+        setUser(nextUser);
+        setAuthResolved(true);
+        if (!nextUser) {
+          initializedUser.current = null;
+          return;
+        }
+        if (initializedUser.current === nextUser.uid) return;
+        initializedUser.current = nextUser.uid;
+        let timeoutId = 0;
+        try {
+          await Promise.race([
+            init(nextUser.uid),
+            new Promise<never>((_, reject) => {
+              timeoutId = window.setTimeout(() => reject(new Error('Cloud save initialization timed out.')), 12000);
+            }),
+          ]);
+          setAuthError(null);
+        } catch (error) {
+          console.error('Cloud game data could not be loaded; switching to local demo mode.', error);
+          setAuthError('Cloud save is unavailable. Your village is running with a local device save.');
+          initializedUser.current = null;
+          initDemo();
+        } finally {
+          window.clearTimeout(timeoutId);
+        }
+      }, (error) => {
+        console.error('Firebase authentication is unavailable.', error);
+        setAuthError('Authentication is unavailable. You can continue in local demo mode.');
+        setAuthResolved(true);
+        setUser(null);
+      });
+    }).catch((error: unknown) => {
+      if (!mounted) return;
+      console.error('Firebase authentication could not be initialized.', error);
+      setAuthError('Authentication is unavailable. You can continue in local demo mode.');
       setAuthResolved(true);
-      if (u) await init(u.uid);
     });
-  }, [init]);
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, [init, initDemo]);
 
-  // Simulation clock: advances construction and persists completion.
+  useEffect(() => {
+    if (authResolved) return;
+    const timer = window.setTimeout(() => {
+      setAuthError('Firebase did not respond. Sign in again or continue with a local demo save.');
+      setAuthResolved(true);
+    }, 7000);
+    return () => window.clearTimeout(timer);
+  }, [authResolved]);
+
   useEffect(() => {
     if (!loaded) return;
-    const id = setInterval(() => useGame.getState().tick(), 1000);
-    return () => clearInterval(id);
+    const timer = window.setInterval(() => useGame.getState().tick(), 1000);
+    return () => window.clearInterval(timer);
   }, [loaded]);
 
   const handleLogin = async () => {
     try {
+      demoChosen.current = false;
+      initializedUser.current = null;
+      const { auth } = await import('@/src/lib/firebase');
       await signInWithPopup(auth, new GoogleAuthProvider());
-    } catch (e) {
-      console.error('Login error:', e);
+    } catch (error) {
+      console.error('Login error:', error);
+      setAuthError('Sign in could not complete. You can try again or play with a local save.');
     }
+  };
+
+  const handleDemo = () => {
+    demoChosen.current = true;
+    initializedUser.current = null;
+    setUser(null);
+    setAuthError(null);
+    setAuthResolved(true);
+    initDemo();
   };
 
   if (!authResolved || (user && !loaded)) {
     return (
-      <div className="h-screen w-screen flex flex-col items-center justify-center bg-sky-deep gap-4">
-        <Loader2 className="w-12 h-12 text-sky-electric animate-spin" />
-        <p className="text-sky-electric font-mono text-sm tracking-[0.3em] uppercase">Booting Cluster...</p>
+      <div className="boot-screen">
+        <Loader2 className="boot-spinner" />
+        <p>Connecting to your village…</p>
       </div>
     );
+  }
+
+  if (!user && loaded) {
+    return <VillageScreen />;
   }
 
   if (!user) {
     return (
-      <div className="h-screen w-screen bg-sky-deep flex flex-col items-center justify-center mesh-gradient relative overflow-hidden">
-        <div className="z-10 flex flex-col items-center text-center px-6">
-          <div className="w-24 h-24 gemini-gradient rounded-3xl flex items-center justify-center text-5xl shadow-2xl mb-8 animate-game-float">🛰️</div>
-          <h1 className="text-5xl md:text-6xl font-black text-white mb-3 uppercase tracking-tighter">
-            DevOps <span className="text-sky-electric italic">Architect</span>
-          </h1>
-          <p className="text-slate-400 max-w-md mb-10">Build, scale, and orchestrate a living 3D infrastructure cluster.</p>
-          <button
-            onClick={handleLogin}
-            className="flex items-center gap-3 gemini-gradient text-white px-9 py-4 rounded-2xl font-black text-lg shadow-xl active:scale-95 transition-all uppercase tracking-wide"
-          >
-            <LogIn className="w-6 h-6" /> Initialize Cluster Access
-          </button>
-        </div>
-      </div>
+      <main className="entry-screen">
+        <section className="entry-card">
+          <div className="entry-mark">CD</div>
+          <h1>Clashing <span>DevTools 3D</span></h1>
+          <p>Grow a village, bring your DevOps tools online, and build a stronger release pipeline.</p>
+          {authError && <div className="entry-notice">{authError}</div>}
+          <div className="entry-actions">
+            <button onClick={handleLogin} className="entry-primary"><LogIn size={18} /> Sign in with Google</button>
+            <button onClick={handleDemo} className="entry-secondary">Play local demo</button>
+          </div>
+          <small>Demo progress is saved on this device.</small>
+        </section>
+      </main>
     );
   }
 
-  return (
-    <div className="h-screen w-screen relative overflow-hidden bg-sky-deep">
-      <GameCanvas />
-      <GameUI />
-    </div>
-  );
+  return <VillageScreen />;
 }

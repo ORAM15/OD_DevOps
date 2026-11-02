@@ -26,12 +26,17 @@ async function startServer() {
       server: { middlewareMode: true },
       appType: "spa",
       optimizeDeps: {
-        // Middleware-mode server never receives the CLI --force flag, and its
-        // dep pre-bundle for @react-three/drei can commit incomplete (only the
-        // .map is written), causing a 504 "Outdated Optimize Dep". Force a
-        // clean optimize and pre-bundle the R3F stack up front.
+        // Avoid Drei's root barrel: in middleware mode it leaves a source map
+        // without the matching bundle, which makes the browser's import return
+        // 504 "Outdated Optimize Dep". Pre-bundle the two ESM subpaths used by
+        // the scene alongside Fiber and Three.
         force: true,
-        include: ["@react-three/drei", "@react-three/fiber", "three"],
+        include: [
+          "@react-three/drei/core/OrbitControls",
+          "@react-three/drei/web/Html",
+          "@react-three/fiber",
+          "three",
+        ],
       },
     });
     app.use(vite.middlewares);

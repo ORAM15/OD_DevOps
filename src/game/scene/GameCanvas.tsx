@@ -1,369 +1,264 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { Canvas, useFrame, ThreeEvent } from '@react-three/fiber';
-import { OrbitControls, Html } from '@react-three/drei';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Canvas, ThreeEvent, useFrame } from '@react-three/fiber';
+import { OrbitControls } from '@react-three/drei/core/OrbitControls';
+import { Html } from '@react-three/drei/web/Html';
 import * as THREE from 'three';
-import { useGame, GRID_SIZE, SliceBuilding } from '@/src/game/state/slice';
+import { useGame, GRID_SIZE, SliceBuilding, isPlacementValid } from '@/src/game/state/slice';
+import { BUILDING_CATALOG, CROPS, type BuildingId, type CropId } from '@/src/game/content/definitions';
 
 const TILE = 4;
-const OFFSET = (GRID_SIZE - 1) / 2; // center the board on the origin
-
-function gridToWorld(gx: number, gy: number): [number, number, number] {
-  return [(gx - OFFSET) * TILE, 0, (gy - OFFSET) * TILE];
-}
-
-// Suggested location the guide points the player toward.
+const OFFSET = (GRID_SIZE - 1) / 2;
+const gridToWorld = (gx: number, gy: number): [number, number, number] => [(gx - OFFSET) * TILE, 0, (gy - OFFSET) * TILE];
 export const SUGGESTED_GIT = { x: 6, y: 9 };
-
-// ---- Camera ---------------------------------------------------------------
+const SUGGESTED_CICD = { x: 8, y: 6 };
+const SUGGESTED_BUILDINGS: Partial<Record<BuildingId, { x: number; y: number }>> = {
+  gold_mine: { x: 3, y: 6 }, gold_storage: { x: 9, y: 3 }, elixir_collector: { x: 3, y: 3 }, elixir_storage: { x: 9, y: 9 }, docker_yard: { x: 6, y: 2 }, automation_guild: { x: 3, y: 9 }, crop_farm: { x: 11, y: 6 }, processing_workshop: { x: 0, y: 9 },
+};
 const HOME_TARGET = new THREE.Vector3(...gridToWorld(6, 6));
-const HOME_POS = new THREE.Vector3(HOME_TARGET.x + 20, 22, HOME_TARGET.z + 20);
+const FOCUS_TARGET = HOME_TARGET.clone();
 
-function CameraRig() {
-  const controls = useRef<any>(null);
-  const focusRequested = useGame((s) => s.focusRequested);
-  const [animating, setAnimating] = useState(false);
-  const lastFocus = useRef(focusRequested);
-
-  if (focusRequested !== lastFocus.current) {
-    lastFocus.current = focusRequested;
-    if (!animating) setAnimating(true);
-  }
-
-  useFrame(({ camera }) => {
-    if (!animating || !controls.current) return;
-    camera.position.lerp(HOME_POS, 0.12);
-    controls.current.target.lerp(HOME_TARGET, 0.12);
-    controls.current.update();
-    if (camera.position.distanceTo(HOME_POS) < 0.2) setAnimating(false);
-  });
-
-  return (
-    <OrbitControls
-      ref={controls}
-      makeDefault
-      target={HOME_TARGET}
-      enablePan
-      enableDamping
-      dampingFactor={0.08}
-      minDistance={12}
-      maxDistance={70}
-      minPolarAngle={0.35}
-      maxPolarAngle={Math.PI / 2.35}
-      maxTargetRadius={GRID_SIZE * TILE * 0.6}
-    />
-  );
-}
-
-// ---- Environment ----------------------------------------------------------
 function Terrain() {
-  const half = (GRID_SIZE * TILE) / 2;
-  return (
-    <group>
-      {/* Base ground */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.05, 0]} receiveShadow>
-        <planeGeometry args={[240, 240]} />
-        <meshStandardMaterial color="#050914" metalness={0.4} roughness={0.85} />
-      </mesh>
-      {/* Play platform */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
-        <planeGeometry args={[GRID_SIZE * TILE + 2, GRID_SIZE * TILE + 2]} />
-        <meshStandardMaterial color="#0a1428" metalness={0.5} roughness={0.6} />
-      </mesh>
-      {/* Emissive grid lines */}
-      <gridHelper
-        args={[GRID_SIZE * TILE, GRID_SIZE, '#1f6feb', '#123a66']}
-        position={[0, 0.02, 0]}
-      />
-      {/* Perimeter glow ring */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]}>
-        <ringGeometry args={[half + 1.2, half + 2, 64]} />
-        <meshStandardMaterial color="#0ea5e9" emissive="#0ea5e9" emissiveIntensity={1.4} side={THREE.DoubleSide} />
-      </mesh>
-    </group>
-  );
+  const grass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#78bd55', roughness: 1 }), []);
+  const tileLine = useMemo(() => new THREE.MeshBasicMaterial({ color: '#d8efaa', transparent: true, opacity: 0.32 }), []);
+  return <group>
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.3, 0]} receiveShadow><planeGeometry args={[240, 240]} /><meshStandardMaterial color="#b9d8ec" roughness={1} /></mesh>
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.08, 0]} receiveShadow><circleGeometry args={[34, 48]} /><primitive object={grass} attach="material" /></mesh>
+    <mesh position={[0, -0.58, 0]}><cylinderGeometry args={[34, 36, 0.8, 48]} /><meshStandardMaterial color="#9b7048" roughness={1} /></mesh>
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 0]}><planeGeometry args={[GRID_SIZE * TILE, GRID_SIZE * TILE]} /><meshBasicMaterial color="#8dc967" transparent opacity={0.2} /></mesh>
+    {Array.from({ length: GRID_SIZE + 1 }, (_, i) => {
+      const p = -GRID_SIZE * TILE / 2 + i * TILE;
+      return <React.Fragment key={i}>
+        <mesh position={[p, 0.025, 0]}><boxGeometry args={[0.035, 0.012, GRID_SIZE * TILE]} /><primitive object={tileLine} attach="material" /></mesh>
+        <mesh position={[0, 0.025, p]}><boxGeometry args={[GRID_SIZE * TILE, 0.012, 0.035]} /><primitive object={tileLine} attach="material" /></mesh>
+      </React.Fragment>;
+    })}
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.035, 0]}><ringGeometry args={[34.1, 34.35, 48]} /><meshStandardMaterial color="#e6c47c" roughness={1} side={THREE.DoubleSide} /></mesh>
+    <group position={[0, 0, -39]}><mesh position={[0, 1.1, 0]}><boxGeometry args={[18, 2.2, 3]} /><meshStandardMaterial color="#d7f0ff" roughness={1} /></mesh>{Array.from({ length: 8 }, (_, i) => <mesh key={i} position={[-8 + i * 2.25, 2.5 + (i % 2) * 0.5, 0]}><coneGeometry args={[1.7, 2.5, 6]} /><meshStandardMaterial color={i % 2 ? '#6bb5d6' : '#86c9e3'} roughness={1} /></mesh>)}</group>
+  </group>;
 }
 
-// ---- Buildings ------------------------------------------------------------
-function MainRepository({ selected, onSelect }: { selected: boolean; onSelect: () => void }) {
-  const ring = useRef<THREE.Mesh>(null);
-  useFrame((_, dt) => {
-    if (ring.current) ring.current.rotation.z += dt * 0.5;
-  });
-  const [x, , z] = gridToWorld(6, 6);
-  return (
-    <group position={[x, 0, z]} onClick={(e) => { e.stopPropagation(); onSelect(); }}>
-      {/* base */}
-      <mesh position={[0, 0.4, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[2.6, 3, 0.8, 6]} />
-        <meshStandardMaterial color="#1a1206" metalness={0.6} roughness={0.4} />
-      </mesh>
-      {/* tower */}
-      <mesh position={[0, 2.6, 0]} castShadow>
-        <boxGeometry args={[2.6, 4, 2.6]} />
-        <meshStandardMaterial color="#3a2a08" metalness={0.7} roughness={0.35} />
-      </mesh>
-      <mesh position={[0, 5, 0]} castShadow>
-        <boxGeometry args={[1.8, 1.4, 1.8]} />
-        <meshStandardMaterial color="#5c4210" metalness={0.7} roughness={0.3} />
-      </mesh>
-      {/* glowing core */}
-      <mesh position={[0, 6.1, 0]}>
-        <octahedronGeometry args={[0.9, 0]} />
-        <meshStandardMaterial color="#fbbf24" emissive="#f59e0b" emissiveIntensity={2.2} />
-      </mesh>
-      {/* emissive trim */}
-      <mesh position={[0, 2.6, 0]}>
-        <boxGeometry args={[2.72, 0.12, 2.72]} />
-        <meshStandardMaterial color="#f59e0b" emissive="#f59e0b" emissiveIntensity={1.6} />
-      </mesh>
-      {/* orbit ring */}
-      <mesh ref={ring} position={[0, 6.1, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[1.6, 0.06, 8, 48]} />
-        <meshStandardMaterial color="#fbbf24" emissive="#fbbf24" emissiveIntensity={1.8} />
-      </mesh>
-      {selected && <SelectionRing radius={3.4} color="#fbbf24" />}
-      <Html position={[0, 8, 0]} center distanceFactor={30} pointerEvents="none">
-        <div className="px-2 py-0.5 rounded bg-slate-950/70 border border-amber-400/40 text-amber-300 text-[10px] font-black uppercase tracking-widest whitespace-nowrap">
-          Main Repository
-        </div>
-      </Html>
-    </group>
-  );
+function Tree({ position, scale = 1 }: { position: [number, number, number]; scale?: number }) {
+  return <group position={position} scale={scale}>
+    <mesh position={[0, 0.8, 0]} castShadow><cylinderGeometry args={[0.22, 0.34, 1.6, 6]} /><meshStandardMaterial color="#8d5a37" roughness={1} /></mesh>
+    <mesh position={[0, 2.05, 0]} castShadow><icosahedronGeometry args={[1.35, 1]} /><meshStandardMaterial color="#4d9b50" roughness={1} flatShading /></mesh>
+    <mesh position={[0.55, 2.15, 0.1]} castShadow><icosahedronGeometry args={[0.9, 1]} /><meshStandardMaterial color="#70b957" roughness={1} flatShading /></mesh>
+    <mesh position={[-0.48, 2.35, -0.1]} castShadow><icosahedronGeometry args={[0.86, 1]} /><meshStandardMaterial color="#398748" roughness={1} flatShading /></mesh>
+  </group>;
 }
 
-function GitBase({ b, selected, onSelect }: { b: SliceBuilding; selected: boolean; onSelect: () => void }) {
-  const body = useRef<THREE.Group>(null);
-  const ring = useRef<THREE.Mesh>(null);
-  const [progress, setProgress] = useState(0);
-  const [x, , z] = gridToWorld(b.gridX, b.gridY);
+function Rock({ position, scale = 1 }: { position: [number, number, number]; scale?: number }) {
+  return <mesh position={position} scale={scale} rotation={[0.1, 0.4, 0]} castShadow><dodecahedronGeometry args={[0.85, 0]} /><meshStandardMaterial color="#a9a38b" roughness={1} flatShading /></mesh>;
+}
 
-  useFrame((_, dt) => {
-    if (b.status === 'constructing' && b.underConstructionUntil && b.constructionDuration) {
-      const remaining = b.underConstructionUntil - Date.now();
-      const p = 1 - Math.max(0, remaining) / b.constructionDuration;
-      const clamped = Math.min(1, Math.max(0, p));
-      setProgress(clamped);
-      if (body.current) body.current.scale.y = 0.08 + clamped * 0.92;
-    } else if (body.current && body.current.scale.y !== 1) {
-      body.current.scale.y = 1;
-    }
-    if (ring.current) ring.current.rotation.z += dt * (b.status === 'active' ? 0.8 : 2.2);
-  });
-
-  const constructing = b.status === 'constructing';
-  const emissiveIntensity = constructing ? 0.6 : 1.6;
-
-  return (
-    <group position={[x, 0, z]} onClick={(e) => { e.stopPropagation(); onSelect(); }}>
-      <group ref={body} position={[0, 0, 0]}>
-        {/* body */}
-        <mesh position={[0, 1.2, 0]} castShadow receiveShadow>
-          <boxGeometry args={[2.4, 2.4, 2.4]} />
-          <meshStandardMaterial
-            color={constructing ? '#0f2318' : '#0c3b25'}
-            emissive="#10b981"
-            emissiveIntensity={emissiveIntensity * 0.25}
-            metalness={0.6}
-            roughness={0.4}
-            transparent={constructing}
-            opacity={constructing ? 0.75 : 1}
-          />
-        </mesh>
-        {/* emissive trim */}
-        <mesh position={[0, 2.42, 0]}>
-          <boxGeometry args={[2.5, 0.14, 2.5]} />
-          <meshStandardMaterial color="#34d399" emissive="#10b981" emissiveIntensity={emissiveIntensity} />
-        </mesh>
-        {/* branch node */}
-        <mesh position={[0, 3.1, 0]}>
-          <icosahedronGeometry args={[0.7, 0]} />
-          <meshStandardMaterial color="#34d399" emissive="#34d399" emissiveIntensity={constructing ? 0.4 : 2} />
-        </mesh>
-      </group>
-
-      {/* construction scaffold ring */}
-      <mesh ref={ring} position={[0, constructing ? 0.4 : 3.1, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[constructing ? 1.9 : 1.2, 0.05, 8, 40]} />
-        <meshStandardMaterial
-          color={constructing ? '#f59e0b' : '#34d399'}
-          emissive={constructing ? '#f59e0b' : '#34d399'}
-          emissiveIntensity={1.6}
-        />
-      </mesh>
-
-      {selected && <SelectionRing radius={2.6} color="#34d399" />}
-
-      {constructing && (
-        <Html position={[0, 4.4, 0]} center distanceFactor={26} pointerEvents="none">
-          <div className="flex flex-col items-center gap-1">
-            <div className="text-[10px] font-black text-amber-300 uppercase tracking-widest">
-              Building {Math.round(progress * 100)}%
-            </div>
-            <div className="w-16 h-1.5 bg-slate-900/80 rounded-full overflow-hidden border border-amber-500/40">
-              <div className="h-full bg-amber-400" style={{ width: `${progress * 100}%` }} />
-            </div>
-          </div>
-        </Html>
-      )}
-      {!constructing && (
-        <Html position={[0, 4, 0]} center distanceFactor={30} pointerEvents="none">
-          <div className="px-2 py-0.5 rounded bg-slate-950/70 border border-emerald-400/40 text-emerald-300 text-[10px] font-black uppercase tracking-widest whitespace-nowrap">
-            Git Base
-          </div>
-        </Html>
-      )}
-    </group>
-  );
+function Props() {
+  return <group>
+    {[[ -28, -17, 1.1],[-25, 13, 0.9],[-21, 24, 1.15],[-12, -27, 0.9],[7, -28, 1.05],[23, -17, 1.2],[27, 5, 0.95],[22, 24, 1.1],[1, 28, 0.95],[-30, 2, 1.1],[13, 30, 0.8]].map(([x,z,s],i) => <group key={i}><Tree position={[x, 0, z]} scale={s} /></group>)}
+    {[[ -18, -20],[-9, 26],[18, 21],[29, -9],[-29, 10],[12, -29]].map(([x,z],i) => <group key={i}><Rock position={[x, 0.2, z]} scale={0.8 + (i % 3) * 0.2} /></group>)}
+    <group position={[-14, 0, -3]}><mesh position={[0, 0.55, 0]}><cylinderGeometry args={[0.65,0.75,1.1,8]} /><meshStandardMaterial color="#d89b45" /></mesh><mesh position={[0,1.2,0]}><cylinderGeometry args={[0.68,0.68,0.12,8]} /><meshStandardMaterial color="#f2d078" /></mesh><mesh position={[0,1.3,0]}><cylinderGeometry args={[0.45,0.45,0.06,8]} /><meshStandardMaterial color="#b9e3e8" /></mesh></group>
+    <group position={[16,0,-4]}><mesh position={[0,0.5,0]}><boxGeometry args={[1.6,1,1.6]} /><meshStandardMaterial color="#bd824b" /></mesh><mesh position={[0,1.1,0]}><coneGeometry args={[1.35,1.1,4]} /><meshStandardMaterial color="#c95845" /></mesh></group>
+    <group position={[-1,0,17]}><mesh position={[0,1.35,0]} castShadow><cylinderGeometry args={[0.1,0.12,2.7,8]} /><meshStandardMaterial color="#9e663b" /></mesh><mesh position={[0,2.85,0]}><coneGeometry args={[0.58,0.6,8]} /><meshStandardMaterial color="#f3d678" /></mesh><mesh position={[0,3.35,0]}><coneGeometry args={[0.34,0.5,8]} /><meshStandardMaterial color="#fff0b2" /></mesh></group>
+  </group>;
 }
 
 function SelectionRing({ radius, color }: { radius: number; color: string }) {
-  const ref = useRef<THREE.Mesh>(null);
-  useFrame((_, dt) => {
-    if (ref.current) ref.current.rotation.z += dt * 0.6;
-  });
-  return (
-    <mesh ref={ref} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.05, 0]}>
-      <ringGeometry args={[radius, radius + 0.25, 48]} />
-      <meshStandardMaterial color={color} emissive={color} emissiveIntensity={1.4} side={THREE.DoubleSide} transparent opacity={0.8} />
-    </mesh>
-  );
+  return <mesh rotation={[-Math.PI/2,0,0]} position={[0,0.08,0]}><ringGeometry args={[radius, radius + 0.15, 40]} /><meshBasicMaterial color={color} transparent opacity={0.7} side={THREE.DoubleSide} /></mesh>;
 }
 
-// ---- Placement ------------------------------------------------------------
-function PlacementLayer() {
-  const placing = useGame((s) => s.placing);
-  const buildings = useGame((s) => s.buildings);
-  const placeGitBase = useGame((s) => s.placeGitBase);
-  const [ghost, setGhost] = useState<{ x: number; y: number } | null>(null);
+function BuildingAnnotation({ position, visible, progress = false, children }: { position: [number, number, number]; visible: boolean; progress?: boolean; children: React.ReactNode }) {
+  if (!visible) return null;
+  return <Html position={position} center distanceFactor={30} pointerEvents="none" zIndexRange={[4, 0]}>
+    <div className={progress ? 'village-progress' : 'village-label'}>{children}</div>
+  </Html>;
+}
 
-  const occupied = (x: number, y: number) => buildings.some((b) => b.gridX === x && b.gridY === y);
+function Headquarters({ b, selected, onSelect, suppressAnnotations }: { b: SliceBuilding; selected: boolean; onSelect: () => void; suppressAnnotations: boolean }) {
+  const placing = useGame((state) => state.placing);
+  const [x,,z] = gridToWorld(6,6);
+  return <group position={[x,0,z]} onClick={(e) => {e.stopPropagation();if(!placing)onSelect();}}>
+    <mesh position={[0,0.22,0]} castShadow receiveShadow><cylinderGeometry args={[4.2,4.5,0.45,8]} /><meshStandardMaterial color="#dfc579" roughness={1} /></mesh>
+    <mesh position={[0,0.5,0]} castShadow><boxGeometry args={[5.2,0.32,5.2]} /><meshStandardMaterial color="#b77a4d" roughness={1} /></mesh>
+    <mesh position={[0,2.1,0]} castShadow><boxGeometry args={[4.4,3,4.2]} /><meshStandardMaterial color="#f2dfb4" roughness={0.95} /></mesh>
+    <mesh position={[0,3.8,0]} castShadow><coneGeometry args={[3.5,2.2,4]} /><meshStandardMaterial color="#bd5441" roughness={1} flatShading /></mesh>
+    <mesh position={[0,1.15,2.11]}><boxGeometry args={[1.15,1.8,0.12]} /><meshStandardMaterial color="#845c3d" roughness={1} /></mesh>
+    {[-1.35,1.35].map((wx)=>[-1.25,1.25].map((wz)=><mesh key={`${wx}-${wz}`} position={[wx,1.45,wz]}><boxGeometry args={[0.72,0.88,0.74]} /><meshStandardMaterial color="#b6d6dc" roughness={0.6} /></mesh>))}
+    <mesh position={[0,5.05,0]}><cylinderGeometry args={[0.08,0.08,1.7,6]} /><meshStandardMaterial color="#8f6239" /></mesh><mesh position={[0.38,5.4,0]}><planeGeometry args={[0.9,0.5]} /><meshStandardMaterial color="#75a8d7" side={THREE.DoubleSide} /></mesh>
+    {selected && !suppressAnnotations && <SelectionRing radius={4.8} color="#f6c84a" />}
+    <BuildingAnnotation position={[0,6.25,0]} visible={!suppressAnnotations}>CLASHING DEVTOOLS <b>HQ · LV {b.level}</b></BuildingAnnotation>
+  </group>;
+}
 
-  const toCell = (e: ThreeEvent<PointerEvent>) => {
-    const gx = Math.round(e.point.x / TILE + OFFSET);
-    const gy = Math.round(e.point.z / TILE + OFFSET);
-    if (gx < 0 || gy < 0 || gx >= GRID_SIZE || gy >= GRID_SIZE) return null;
-    return { x: gx, y: gy };
+function GitBase({ b, selected, onSelect, suppressAnnotations }: { b: SliceBuilding; selected: boolean; onSelect: () => void; suppressAnnotations: boolean }) {
+  const [x,,z] = gridToWorld(b.gridX,b.gridY);
+  const placing = useGame((state) => state.placing);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (b.status !== 'constructing') return;
+    const timer = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(timer);
+  }, [b.status]);
+  const progress = b.constructionDuration && b.underConstructionUntil ? Math.min(1, Math.max(0, 1 - (b.underConstructionUntil - now) / b.constructionDuration)) : 1;
+  return <group position={[x,0,z]} onClick={(e)=>{e.stopPropagation();if(!placing)onSelect();}}>
+    <mesh position={[0,0.25,0]} castShadow><cylinderGeometry args={[2.1,2.3,0.5,8]} /><meshStandardMaterial color="#d8bd78" /></mesh>
+    <mesh position={[0,1.4,0]} castShadow><boxGeometry args={[2.6,2.3,2.6]} /><meshStandardMaterial color={b.status === 'active' ? '#e8d9b8' : '#b8b6a9'} /></mesh>
+    <mesh position={[0,2.75,0]} castShadow><coneGeometry args={[2,1.5,4]} /><meshStandardMaterial color="#5e9b70" flatShading /></mesh>
+    <mesh position={[0,1.55,1.32]}><boxGeometry args={[0.6,0.8,0.08]} /><meshStandardMaterial color="#8b623f" /></mesh>
+    {selected && !suppressAnnotations && <SelectionRing radius={2.7} color="#5da96a" />}
+    <BuildingAnnotation position={[0,b.status === 'constructing' ? 4 : 3.7,0]} visible={!suppressAnnotations && (selected || b.status === 'constructing')} progress={b.status === 'constructing'}>{b.status === 'constructing' ? `BUILDING ${Math.round(progress*100)}%` : 'GIT BASE'}</BuildingAnnotation>
+  </group>;
+}
+
+function PipelineWorkshop({ b, selected, onSelect, suppressAnnotations }: { b: SliceBuilding; selected: boolean; onSelect: () => void; suppressAnnotations: boolean }) {
+  const [x,,z] = gridToWorld(b.gridX,b.gridY);
+  const placing = useGame((state) => state.placing);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (b.status !== 'constructing') return;
+    const timer = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(timer);
+  }, [b.status]);
+  const progress = b.constructionDuration && b.underConstructionUntil ? Math.min(1, Math.max(0, 1 - (b.underConstructionUntil - now) / b.constructionDuration)) : 1;
+  return <group position={[x,0,z]} onClick={(e)=>{e.stopPropagation();if(!placing)onSelect();}}>
+    <mesh position={[0,0.24,0]} castShadow><cylinderGeometry args={[3.1,3.35,0.48,8]} /><meshStandardMaterial color="#d6bf83" /></mesh>
+    <mesh position={[0,1.5,0]} castShadow receiveShadow><boxGeometry args={[4.2,2.5,3.5]} /><meshStandardMaterial color={b.status === 'active' ? '#e8dfc3' : '#b8b6a9'} roughness={0.95} /></mesh>
+    <mesh position={[0,2.9,0]} castShadow><coneGeometry args={[3,1.3,4]} /><meshStandardMaterial color="#6d94b6" flatShading /></mesh>
+    <mesh position={[0,0.85,1.78]}><boxGeometry args={[2.8,0.28,0.12]} /><meshStandardMaterial color="#bf9855" /></mesh>
+    <mesh position={[-1.15,1.45,1.82]} castShadow><boxGeometry args={[0.8,1.05,0.22]} /><meshStandardMaterial color="#5c9d78" /></mesh>
+    <mesh position={[0,1.45,1.82]} castShadow><boxGeometry args={[0.8,1.05,0.22]} /><meshStandardMaterial color="#6c9fc3" /></mesh>
+    <mesh position={[1.15,1.45,1.82]} castShadow><boxGeometry args={[0.8,1.05,0.22]} /><meshStandardMaterial color="#d9aa56" /></mesh>
+    <mesh position={[0,1.55,1.96]}><boxGeometry args={[1.9,0.22,0.08]} /><meshStandardMaterial color="#d97756" /></mesh>
+    {selected && !suppressAnnotations && <SelectionRing radius={3.8} color="#629bc5" />}
+    <BuildingAnnotation position={[0,b.status === 'constructing' ? 4.3 : 4.1,0]} visible={!suppressAnnotations && (selected || b.status === 'constructing')} progress={b.status === 'constructing'}>{b.status === 'constructing' ? `BUILDING ${Math.round(progress*100)}%` : 'PIPELINE WORKSHOP'}</BuildingAnnotation>
+  </group>;
+}
+
+function EconomyBuilding({ b, selected, onSelect, suppressAnnotations }: { b: SliceBuilding; selected: boolean; onSelect: () => void; suppressAnnotations: boolean }) {
+  const [x,,z] = gridToWorld(b.gridX,b.gridY);
+  const placing = useGame((state) => state.placing);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (b.status !== 'constructing') return;
+    const timer = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(timer);
+  }, [b.status]);
+  const progress = b.constructionDuration && b.underConstructionUntil ? Math.min(1, Math.max(0, 1 - (b.underConstructionUntil - now) / b.constructionDuration)) : 1;
+  const color = b.type === 'gold_mine' || b.type === 'gold_storage' ? '#d8a844' : b.type === 'automation_guild' ? '#648da0' : '#9875bd';
+  const name = BUILDING_CATALOG[b.type as BuildingId].name;
+  const farmPlots = useGame((state) => state.farmPlots);
+  return <group position={[x,0,z]} onClick={(e)=>{e.stopPropagation();if(!placing)onSelect();}}>
+    <mesh position={[0,0.22,0]} castShadow><cylinderGeometry args={[2,2.3,0.44,8]} /><meshStandardMaterial color="#d8bd78" /></mesh>
+    {b.type === 'gold_mine' && <>
+      <mesh position={[0,0.95,0]} castShadow><boxGeometry args={[2.8,1.4,2.5]} /><meshStandardMaterial color="#b9814d" /></mesh>
+      <mesh position={[0,1.85,0]} castShadow><coneGeometry args={[2,1.1,4]} /><meshStandardMaterial color="#9d6544" flatShading /></mesh>
+      <mesh position={[0,0.85,1.28]}><boxGeometry args={[0.7,0.9,0.08]} /><meshStandardMaterial color={color} /></mesh>
+      {[-0.8,0.8].map((px)=><mesh key={px} position={[px,0.55,0.1]}><dodecahedronGeometry args={[0.35,0]} /><meshStandardMaterial color="#e8c458" flatShading /></mesh>)}
+    </>}
+    {b.type === 'gold_storage' && <>
+      <mesh position={[0,1.25,0]} castShadow><cylinderGeometry args={[1.45,1.65,2.1,8]} /><meshStandardMaterial color="#dbb755" roughness={0.8} /></mesh>
+      <mesh position={[0,2.4,0]} castShadow><coneGeometry args={[1.65,0.65,8]} /><meshStandardMaterial color="#f0d47a" flatShading /></mesh>
+      <mesh position={[0,1.2,1.53]}><boxGeometry args={[0.55,0.65,0.08]} /><meshStandardMaterial color="#9b6c37" /></mesh>
+    </>}
+    {b.type === 'elixir_collector' && <>
+      <mesh position={[0,1.05,0]} castShadow><cylinderGeometry args={[0.85,1.05,1.7,8]} /><meshStandardMaterial color="#8f78b5" /></mesh>
+      <mesh position={[0,1.95,0]} castShadow><icosahedronGeometry args={[0.8,0]} /><meshStandardMaterial color="#d2b1f0" emissive="#8c62bb" emissiveIntensity={0.28} flatShading /></mesh>
+      <mesh position={[0,0.7,0.95]}><boxGeometry args={[0.85,0.35,0.12]} /><meshStandardMaterial color="#cbb4dc" /></mesh>
+    </>}
+    {b.type === 'elixir_storage' && <>
+      <mesh position={[0,1.25,0]} castShadow><cylinderGeometry args={[1.45,1.65,2.1,8]} /><meshStandardMaterial color="#9775bd" roughness={0.8} /></mesh>
+      <mesh position={[0,2.4,0]} castShadow><coneGeometry args={[1.65,0.65,8]} /><meshStandardMaterial color="#c3a3dc" flatShading /></mesh>
+      <mesh position={[0,1.2,1.53]}><boxGeometry args={[0.55,0.65,0.08]} /><meshStandardMaterial color="#62497d" /></mesh>
+    </>}
+    {b.type === 'docker_yard' && <>
+      <mesh position={[0,0.9,0]} castShadow receiveShadow><boxGeometry args={[3.2,1.45,2.9]} /><meshStandardMaterial color={b.status === 'active' ? '#d8dfd0' : '#b8b6a9'} roughness={0.9} /></mesh>
+      <mesh position={[0,1.72,0]} castShadow><boxGeometry args={[3.45,0.25,3.15]} /><meshStandardMaterial color="#617d83" roughness={0.85} /></mesh>
+      <mesh position={[0,1.02,1.48]}><boxGeometry args={[1.18,0.8,0.08]} /><meshStandardMaterial color="#82a7a0" /></mesh>
+      {[-0.9,0,0.9].map((px)=><group key={px} position={[px,0.58,-1.65]}><mesh castShadow><boxGeometry args={[0.72,0.95,0.72]} /><meshStandardMaterial color={px===0?'#d7a64e':'#6e9bac'} /></mesh><mesh position={[0,0.53,0]}><boxGeometry args={[0.74,0.12,0.74]} /><meshStandardMaterial color="#e4d29c" /></mesh></group>)}
+      <mesh position={[0,2.45,0]} castShadow><cylinderGeometry args={[0.72,0.8,0.62,8]} /><meshStandardMaterial color="#8aa18a" /></mesh>
+      <mesh position={[0,2.8,0]}><torusGeometry args={[0.48,0.08,6,12]} /><meshStandardMaterial color="#e6c765" /></mesh>
+    </>}
+    {b.type === 'automation_guild' && <>
+      <mesh position={[0,0.95,0]} castShadow receiveShadow><boxGeometry args={[3.1,1.65,2.65]} /><meshStandardMaterial color={b.status === 'active' ? '#dce8da' : '#b8b6a9'} roughness={0.95} /></mesh>
+      <mesh position={[0,1.95,0]} castShadow><coneGeometry args={[2.1,0.9,4]} /><meshStandardMaterial color="#547f8d" flatShading /></mesh>
+      <mesh position={[0,0.95,1.35]}><boxGeometry args={[1.2,0.95,0.08]} /><meshStandardMaterial color="#c89a51" /></mesh>
+      <mesh position={[0,2.45,0]}><cylinderGeometry args={[0.1,0.12,0.75,6]} /><meshStandardMaterial color="#8b6847" /></mesh>
+      <mesh position={[0.4,2.65,0]}><planeGeometry args={[0.75,0.42]} /><meshStandardMaterial color="#78aa75" side={THREE.DoubleSide} /></mesh>
+    </>}
+    {b.type === 'crop_farm' && <>
+      <mesh position={[0,0.78,0]} castShadow receiveShadow><boxGeometry args={[2.65,1.25,2.2]} /><meshStandardMaterial color={b.status === 'active' ? '#e8dfb6' : '#b8b6a9'} /></mesh>
+      <mesh position={[0,1.48,0]} castShadow><coneGeometry args={[1.9,0.85,4]} /><meshStandardMaterial color="#bb7751" flatShading /></mesh>
+      <mesh position={[0,0.65,1.14]}><boxGeometry args={[0.72,0.72,0.08]} /><meshStandardMaterial color="#75a978" /></mesh>
+      {farmPlots.map((plot,index)=><group key={index} position={[-1.55+index*1.55,0.12,2.35]}>
+        <mesh receiveShadow><boxGeometry args={[1.25,0.16,1.1]} /><meshStandardMaterial color="#8b6848" roughness={1} /></mesh>
+        {plot&&Array.from({length:CROPS[plot.cropId].yield},(_,plant)=>{
+          const colors:Record<CropId,string>={wheat:'#d9b84c',berries:'#a94f60',herbs:'#5eaa62'};
+          return <mesh key={plant} position={[-0.4+(plant%3)*0.4,0.34+Math.floor(plant/3)*0.15,-0.28+Math.floor(plant/3)*0.18]} castShadow><coneGeometry args={[0.13,0.46,5]} /><meshStandardMaterial color={colors[plot.cropId]} flatShading /></mesh>;
+        })}
+      </group>)}
+    </>}
+    {b.type === 'processing_workshop' && <>
+      <mesh position={[0,0.85,0]} castShadow receiveShadow><boxGeometry args={[2.9,1.45,2.55]} /><meshStandardMaterial color={b.status === 'active' ? '#e5dfc3' : '#b8b6a9'} /></mesh>
+      <mesh position={[0,1.7,0]} castShadow><coneGeometry args={[2.05,0.95,4]} /><meshStandardMaterial color="#7b98a6" flatShading /></mesh>
+      <mesh position={[0,1.12,1.32]}><boxGeometry args={[0.82,0.92,0.1]} /><meshStandardMaterial color="#e0b85c" /></mesh>
+      <mesh position={[0,2.35,0]} castShadow><cylinderGeometry args={[0.34,0.42,0.72,7]} /><meshStandardMaterial color="#8c7960" /></mesh>
+    </>}
+    {selected && !suppressAnnotations && <SelectionRing radius={2.7} color={color} />}
+    <BuildingAnnotation position={[0,b.status === 'constructing' ? 3.5 : 3.1,0]} visible={!suppressAnnotations && (selected || b.status === 'constructing')} progress={b.status === 'constructing'}>{b.status === 'constructing' ? `BUILDING ${Math.round(progress*100)}%` : name.toUpperCase()}</BuildingAnnotation>
+  </group>;
+}
+
+function PlacementLayer({ suppressAnnotations }: { suppressAnnotations: boolean }) {
+  const placing = useGame((s)=>s.placing); const buildings = useGame((s)=>s.buildings); const placeBuilding = useGame((s)=>s.placeBuilding);
+  const [ghost,setGhost] = useState<{x:number;y:number}|null>(null);
+  useEffect(() => { if (suppressAnnotations) setGhost(null); }, [suppressAnnotations]);
+  const validTile=(x:number,y:number)=>isPlacementValid(buildings,x,y,placing ?? 'git_base');
+  const toCell=(e:ThreeEvent<PointerEvent>)=>{const gx=Math.round(e.point.x/TILE+OFFSET);const gy=Math.round(e.point.z/TILE+OFFSET);return gx>=0&&gy>=0&&gx<GRID_SIZE&&gy<GRID_SIZE?{x:gx,y:gy}:null;};
+  const valid=ghost&&validTile(ghost.x,ghost.y);
+  const handleMove = (event: ThreeEvent<PointerEvent>) => {
+    if (!placing) return;
+    const next = toCell(event);
+    setGhost((current) => current?.x === next?.x && current?.y === next?.y ? current : next);
   };
-
-  const valid = ghost && !occupied(ghost.x, ghost.y);
-
-  return (
-    <group>
-      {/* invisible pointer-catching plane over the board */}
-      <mesh
-        rotation={[-Math.PI / 2, 0, 0]}
-        position={[0, 0.03, 0]}
-        visible={false}
-        onPointerMove={(e) => {
-          if (!placing) return;
-          setGhost(toCell(e));
-        }}
-        onPointerOut={() => setGhost(null)}
-        onClick={(e) => {
-          if (!placing) return;
-          e.stopPropagation();
-          const cell = toCell(e);
-          if (cell && !occupied(cell.x, cell.y)) placeGitBase(cell.x, cell.y);
-        }}
-      >
-        <planeGeometry args={[GRID_SIZE * TILE, GRID_SIZE * TILE]} />
-        <meshBasicMaterial />
-      </mesh>
-
-      {/* suggested location marker */}
-      {placing && !occupied(SUGGESTED_GIT.x, SUGGESTED_GIT.y) && (
-        <SuggestedMarker gx={SUGGESTED_GIT.x} gy={SUGGESTED_GIT.y} />
-      )}
-
-      {/* ghost preview */}
-      {placing && ghost && (
-        <group position={gridToWorld(ghost.x, ghost.y)}>
-          <mesh position={[0, 1, 0]}>
-            <boxGeometry args={[2.4, 2, 2.4]} />
-            <meshStandardMaterial
-              color={valid ? '#34d399' : '#ef4444'}
-              emissive={valid ? '#10b981' : '#ef4444'}
-              emissiveIntensity={0.8}
-              transparent
-              opacity={0.4}
-              wireframe
-            />
-          </mesh>
-        </group>
-      )}
-    </group>
-  );
+  const suggested = placing === 'pipeline_workshop' ? SUGGESTED_CICD : placing && placing !== 'townhall' ? SUGGESTED_BUILDINGS[placing] ?? SUGGESTED_GIT : SUGGESTED_GIT;
+  const previewSize = placing === 'pipeline_workshop' ? [3.8,2.4,3.3] as [number,number,number] : [2.8,2,2.8] as [number,number,number];
+  return <group>
+    <mesh rotation={[-Math.PI/2,0,0]} position={[0,0.06,0]} onPointerMove={handleMove} onPointerOut={()=>setGhost(null)} onClick={(e)=>{if(!placing)return;e.stopPropagation();const cell=toCell(e);if(cell&&validTile(cell.x,cell.y))placeBuilding(cell.x,cell.y);}}><planeGeometry args={[GRID_SIZE*TILE,GRID_SIZE*TILE]} /><meshBasicMaterial transparent opacity={0} colorWrite={false} depthWrite={false} side={THREE.DoubleSide} /></mesh>
+    {placing&&!suppressAnnotations&&validTile(suggested.x,suggested.y)&&<mesh position={[...gridToWorld(suggested.x,suggested.y).map((v,i)=>i===1?0.1:v) as [number,number,number]]} rotation={[-Math.PI/2,0,0]}><ringGeometry args={[1.35,1.7,32]} /><meshBasicMaterial color="#f4cf59" side={THREE.DoubleSide} /></mesh>}
+    {placing&&!suppressAnnotations&&ghost&&<mesh position={gridToWorld(ghost.x,ghost.y).map((v,i)=>i===1?1:v) as [number,number,number]}><boxGeometry args={previewSize} /><meshBasicMaterial color={valid?'#69b96a':'#d96150'} transparent opacity={0.38} wireframe /></mesh>}
+  </group>;
 }
 
-function SuggestedMarker({ gx, gy }: { gx: number; gy: number }) {
-  const ref = useRef<THREE.Mesh>(null);
-  useFrame(({ clock }) => {
-    if (ref.current) {
-      const s = 1 + Math.sin(clock.elapsedTime * 3) * 0.12;
-      ref.current.scale.set(s, 1, s);
+function Scene({ suppressAnnotations }: { suppressAnnotations: boolean }) {
+  const buildings=useGame((s)=>s.buildings); const selectedId=useGame((s)=>s.selectedId); const select=useGame((s)=>s.select);
+  return <>
+    <color attach="background" args={['#c8e7f4']} /><fog attach="fog" args={['#c8e7f4',75,145]} />
+    <hemisphereLight args={['#effbff','#77934f',2.1]} /><directionalLight position={[-22,32,18]} intensity={2.3} castShadow shadow-mapSize={[1024,1024]} />
+    <Terrain/><Props/><PlacementLayer suppressAnnotations={suppressAnnotations}/>
+    {buildings.map((b)=><group key={b.id}>{b.type==='townhall'?<Headquarters b={b} selected={selectedId===b.id} onSelect={()=>select(b.id)} suppressAnnotations={suppressAnnotations}/>:b.type==='git_base'?<GitBase b={b} selected={selectedId===b.id} onSelect={()=>select(b.id)} suppressAnnotations={suppressAnnotations}/>:b.type==='pipeline_workshop'?<PipelineWorkshop b={b} selected={selectedId===b.id} onSelect={()=>select(b.id)} suppressAnnotations={suppressAnnotations}/>:<EconomyBuilding b={b} selected={selectedId===b.id} onSelect={()=>select(b.id)} suppressAnnotations={suppressAnnotations}/>}</group>)}
+    <CameraRig />
+  </>;
+}
+
+function CameraRig() {
+  const controls = useRef<any>(null);
+  const requested = useGame((state) => state.focusRequested);
+  const observed = useRef(requested);
+  const animating = useRef(false);
+  const focusPosition = useMemo(() => new THREE.Vector3(FOCUS_TARGET.x + 25, 31, FOCUS_TARGET.z + 27), []);
+
+  useFrame(({ camera }) => {
+    if (requested !== observed.current) {
+      observed.current = requested;
+      animating.current = true;
     }
+    if (!animating.current || !controls.current) return;
+    camera.position.lerp(focusPosition, 0.1);
+    controls.current.target.lerp(FOCUS_TARGET, 0.1);
+    controls.current.update();
+    if (camera.position.distanceToSquared(focusPosition) < 0.04) animating.current = false;
   });
-  const [x, , z] = gridToWorld(gx, gy);
-  return (
-    <group position={[x, 0, z]}>
-      <mesh ref={ref} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.06, 0]}>
-        <ringGeometry args={[1.4, 1.8, 40]} />
-        <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={1.8} side={THREE.DoubleSide} transparent opacity={0.85} />
-      </mesh>
-      <Html position={[0, 2.6, 0]} center distanceFactor={28} pointerEvents="none">
-        <div className="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/60 text-sky-200 text-[9px] font-black uppercase tracking-widest whitespace-nowrap animate-pulse">
-          Deploy Git Base Here
-        </div>
-      </Html>
-    </group>
-  );
+
+  return <OrbitControls ref={controls} makeDefault target={HOME_TARGET} enablePan enableDamping dampingFactor={0.08} minDistance={24} maxDistance={76} minPolarAngle={0.38} maxPolarAngle={Math.PI/2.25} maxTargetRadius={46} />;
 }
 
-// ---- Scene ----------------------------------------------------------------
-function Scene() {
-  const buildings = useGame((s) => s.buildings);
-  const selectedId = useGame((s) => s.selectedId);
-  const select = useGame((s) => s.select);
-
-  return (
-    <>
-      <color attach="background" args={['#020617']} />
-      <fog attach="fog" args={['#020617', 60, 160]} />
-
-      <ambientLight intensity={0.35} />
-      <hemisphereLight args={['#1e3a8a', '#020617', 0.5]} />
-      <directionalLight position={[20, 30, 15]} intensity={1.1} castShadow shadow-mapSize={[1024, 1024]} />
-      <pointLight position={[-15, 12, -10]} intensity={120} color="#d946ef" />
-      <pointLight position={[15, 10, 12]} intensity={100} color="#0ea5e9" />
-
-      <Terrain />
-      <PlacementLayer />
-
-      {buildings.map((b) => (
-        <group key={b.id}>
-          {b.type === 'townhall' ? (
-            <MainRepository selected={selectedId === b.id} onSelect={() => select(b.id)} />
-          ) : (
-            <GitBase b={b} selected={selectedId === b.id} onSelect={() => select(b.id)} />
-          )}
-        </group>
-      ))}
-
-      <CameraRig />
-    </>
-  );
-}
-
-export function GameCanvas() {
-  const home = useMemo(() => HOME_POS.toArray() as [number, number, number], []);
-  return (
-    <Canvas
-      shadows
-      dpr={[1, 2]}
-      camera={{ position: home, fov: 45, near: 0.1, far: 400 }}
-      onPointerMissed={() => useGame.getState().select(null)}
-    >
-      <Scene />
-    </Canvas>
-  );
+export function GameCanvas({ suppressAnnotations = false }: { suppressAnnotations?: boolean }) {
+  return <Canvas shadows dpr={[1,1.35]} camera={{position:[25,31,27],fov:42,near:0.1,far:250}} onPointerMissed={()=>useGame.getState().select(null)}><Scene suppressAnnotations={suppressAnnotations}/></Canvas>;
 }

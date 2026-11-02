@@ -1,186 +1,419 @@
 import React from 'react';
-import { useGame, GIT_MISSION_REWARD } from '@/src/game/state/slice';
-import { Cpu, GitBranch, Workflow, Lock, Crosshair, Gift, CheckCircle2, Sparkles } from 'lucide-react';
+import { useGame, chapterAccessRequirement, chapterRequirements, headquartersLevel, type QuizResult } from '@/src/game/state/slice';
+import { BASE_STORAGE_CAPACITY, BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CROPS, FARM_RULES, PLAYER_LEVEL_XP_THRESHOLDS, PROCESSING_RECIPES, VILLAGE_ORDERS, playerLevelForXp, type BuildingDefinition, type BuildingId, type ChapterId, type CropId, type OrderId, type ProcessedGoodId } from '@/src/game/content/definitions';
+import { ArrowRight, ArrowUpCircle, BookOpen, Box, CheckCircle2, Coins, Cpu, Crosshair, Droplets, Gift, GitBranch, GraduationCap, Hammer, Lock, Rotate3D, Swords, Timer, Trees, Users, Workflow, X, Zap } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
+import { MentorSystem, MentorTeachingNote } from '@/src/game/ui/Mentor';
+import type { GameOverlay, LearningTab, OpenLearning } from '@/src/game/ui/overlay';
+import { EXPEDITION_RULES, SCOUT } from '@/src/game/content/definitions';
+import { evaluateExpedition, utcDayKey } from '@/src/game/state/activities';
 
 function ResourceBar() {
   const buildPower = useGame((s) => s.buildPower);
-  return (
-    <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
-      <div className="sky-glass sky-neon-border rounded-2xl px-5 py-2.5 flex items-center gap-3">
-        <div className="w-9 h-9 rounded-xl bg-sky-solar/15 border border-sky-solar/40 flex items-center justify-center">
-          <Cpu className="w-5 h-5 text-sky-solar" />
-        </div>
-        <div className="flex flex-col leading-none">
-          <span className="text-[9px] font-black uppercase tracking-[0.25em] text-slate-400">BuildPower</span>
-          <span className="text-lg font-black font-mono text-sky-solar tabular-nums">{Math.floor(buildPower).toLocaleString()}</span>
-        </div>
-      </div>
+  const gold = useGame((s) => s.gold);
+  const elixir = useGame((s) => s.elixir);
+  const xp = useGame((s) => s.xp);
+  const buildings = useGame((s) => s.buildings);
+  const localMode = useGame((s) => s.localMode);
+  const hqLevel = headquartersLevel(buildings);
+  const level = playerLevelForXp(xp);
+  const nextXp = PLAYER_LEVEL_XP_THRESHOLDS[level] ?? PLAYER_LEVEL_XP_THRESHOLDS[PLAYER_LEVEL_XP_THRESHOLDS.length - 1];
+  const goldCap = BASE_STORAGE_CAPACITY + buildings.filter((b) => b.type === 'gold_storage' && b.status === 'active').reduce((total, building) => total + (BUILDING_CATALOG.gold_storage.capacityBonus ?? 0) * building.level, 0);
+  const elixirCap = BASE_STORAGE_CAPACITY + buildings.filter((b) => b.type === 'elixir_storage' && b.status === 'active').reduce((total, building) => total + (BUILDING_CATALOG.elixir_storage.capacityBonus ?? 0) * building.level, 0);
+  const online = buildings.filter((building) => building.type !== 'townhall' && building.status === 'active').length;
+
+  return <header className="village-topbar">
+    <div className="village-brand"><div className="brand-mark">CD</div><div><div className="brand-name">Clashing DevTools</div><div className="brand-sub">GREENFIELD OUTPOST <span>{localMode ? '● LOCAL SAVE' : '● CLOUD SAVE'}</span></div></div></div>
+    <div className="resource-rack">
+      <Resource icon={<Cpu/>} title="BuildPower" value={Math.floor(buildPower).toLocaleString()} tint="gold"/>
+      <Resource icon={<Coins/>} title="Gold" value={`${Math.floor(gold).toLocaleString()} / ${goldCap.toLocaleString()}`} tint="wood"/>
+      <Resource icon={<Droplets/>} title="Elixir" value={`${Math.floor(elixir).toLocaleString()} / ${elixirCap.toLocaleString()}`} tint="mint"/>
     </div>
-  );
+    <div className="top-level"><div className="level-badge">{hqLevel}</div><div><small>ARCHITECT · LV {level}</small><strong>HQ {hqLevel} · {xp} XP{nextXp > xp ? ` / ${nextXp}` : ''}</strong><span className="xp-track"><i style={{width:`${nextXp > (PLAYER_LEVEL_XP_THRESHOLDS[level - 1] ?? 0) ? Math.min(100,((xp - (PLAYER_LEVEL_XP_THRESHOLDS[level - 1] ?? 0)) / (nextXp - (PLAYER_LEVEL_XP_THRESHOLDS[level - 1] ?? 0))) * 100) : 100}%`}}/></span></div></div>
+  </header>;
 }
 
-const GUIDE: Record<string, { title: string; body: string; cta?: string }> = {
-  intro: {
-    title: 'Boot Sequence Complete',
-    body: 'Welcome, Architect. Your Main Repository is online at the center of the cluster. I have provisioned 500 BuildPower to bootstrap your infrastructure.',
-    cta: 'Receive BuildPower & Continue',
-  },
-  placeGit: {
-    title: 'Establish Version Control',
-    body: 'Every resilient system starts with version control. Deploy your Git Base on the highlighted tile to begin tracking your work.',
-  },
-  constructing: {
-    title: 'Provisioning...',
-    body: 'Your Git Base is compiling. Construction takes a few seconds — watch the structure assemble on the grid.',
-  },
-  gitActive: {
-    title: 'Version Control Online',
-    body: 'Your Git Base is active. Version control lets you branch safely, track every change, and roll back without losing work. Claim your first sprint reward from the mission panel.',
-  },
-  techRevealed: {
-    title: 'Next Frontier: CI/CD',
-    body: 'With version control established, Continuous Integration is your next step. The Jenkins Lab has appeared on your tech tree — it stays locked until a future sprint.',
-  },
-};
-
-function GuidePanel() {
-  const guideStep = useGame((s) => s.guideStep);
-  const advanceIntro = useGame((s) => s.advanceIntro);
-  const g = GUIDE[guideStep];
-  if (!g) return null;
-  return (
-    <div className="absolute bottom-6 left-6 z-20 w-80 pointer-events-auto">
-      <div className="sky-glass rounded-2xl p-4 border border-sky-electric/30 shadow-2xl relative overflow-hidden">
-        <div className="absolute top-0 left-0 w-full h-[2px] gemini-gradient" />
-        <div className="flex items-center gap-2 mb-2">
-          <div className="w-7 h-7 rounded-lg bg-sky-electric/20 border border-sky-electric/40 flex items-center justify-center text-sm">🤖</div>
-          <span className="text-[11px] font-black uppercase tracking-widest text-sky-electric">{g.title}</span>
-        </div>
-        <p className="text-[12px] text-slate-300 leading-relaxed">{g.body}</p>
-        {g.cta && (
-          <button
-            onClick={advanceIntro}
-            className="mt-3 w-full py-2 gemini-gradient rounded-xl text-white font-black text-[11px] uppercase tracking-widest active:scale-95 transition-transform"
-          >
-            {g.cta}
-          </button>
-        )}
-      </div>
-    </div>
-  );
+function Resource({icon,title,value,tint}:{icon:React.ReactNode;title:string;value:string;tint:string}) {
+  return <div className="resource-chip"><span className={`resource-icon ${tint}`}>{icon}</span><span><small>{title}</small><strong>{value}</strong></span></div>;
 }
 
-function MissionPanel() {
-  const complete = useGame((s) => s.missionGitComplete);
-  const claimed = useGame((s) => s.missionGitClaimed);
-  const claim = useGame((s) => s.claimGitMission);
-  const [flash, setFlash] = React.useState(false);
+function BuildMenu({onOpenBuildings,onOpenLearning,onOpenEconomy}:{onOpenBuildings:()=>void;onOpenLearning:OpenLearning;onOpenEconomy:()=>void}) {
+  const placing = useGame((s) => s.placing);
+  const cancelPlacement = useGame((s) => s.cancelPlacement);
+  const buildings = useGame((s) => s.buildings);
+  const hq = headquartersLevel(buildings);
+  const currentChapter: ChapterId = hq >= 3 ? 'docker' : hq >= 2 ? 'cicd' : 'git';
+  const lessonComplete = useGame((s) => s.chapterProgress[currentChapter].lessonCompleted);
+  const challengeComplete = useGame((s) => s.chapterProgress[currentChapter].challengeCompleted);
+  const quizPassed = useGame((s) => s.chapterProgress[currentChapter].quizPassed);
+  const tab: LearningTab = !lessonComplete ? 'lesson' : !challengeComplete ? 'challenge' : 'quiz';
+  return <section className="build-dock">
+    <div className="dock-heading"><div><span className="dock-kicker">YOUR VILLAGE</span><strong>Build &amp; learn</strong></div><div className="camera-hint"><Rotate3D size={15}/> Drag to orbit <i/> Scroll to zoom</div></div>
+    <div className="build-options">
+      {placing ? <button className="build-option ready chosen" onClick={cancelPlacement}><span className="pipeline-illustration"><X size={19}/></span><span className="build-copy"><b>Cancel placement</b><small>Return to village mode</small></span></button> : <button className="build-option ready" onClick={onOpenBuildings}><span className="pipeline-illustration"><Hammer size={19}/></span><span className="build-copy"><b>Building catalogue</b><small>Structures, costs, and prerequisites</small></span><ArrowRight size={15}/></button>}
+      <button className="build-option ready" onClick={() => onOpenLearning(tab,currentChapter)}><span className="pipeline-illustration"><BookOpen size={19}/></span><span className="build-copy"><b>{CHAPTERS[currentChapter].title}</b><small>{lessonComplete ? challengeComplete ? quizPassed ? 'Chapter learning complete' : 'Quiz is next' : 'Practical challenge is next' : 'Lesson and objectives'}</small></span><ArrowRight size={15}/></button>
+      <button type="button" className="village-tip economy-shortcut" onClick={onOpenEconomy}><Trees size={18}/><span><b>Farm &amp; village orders</b><small>Grow crops, sell goods, and earn repeatable BuildPower.</small></span><ArrowRight size={14}/></button>
+    </div>
+  </section>;
+}
 
-  const onClaim = () => {
-    claim();
-    setFlash(true);
-    setTimeout(() => setFlash(false), 2500);
+function MissionPanel({onOpenLearning,onOpenBuildings,onOpenExpedition}:{onOpenLearning:OpenLearning;onOpenBuildings:()=>void;onOpenExpedition:()=>void}) {
+  const buildings = useGame((s) => s.buildings);
+  const hq = headquartersLevel(buildings);
+  const chapter: ChapterId = hq >= 3 ? 'docker' : hq >= 2 ? 'cicd' : 'git';
+  const definition = CHAPTERS[chapter];
+  const progress = useGame((s) => s.chapterProgress[chapter]);
+  const allProgress = useGame((s) => s.chapterProgress);
+  const claimedFirst = useGame((s) => s.missionGitClaimed);
+  const claimedCicd = useGame((s) => s.missionCicdClaimed);
+  const requirements = chapterRequirements({buildings,chapterProgress:allProgress,missionGitClaimed:claimedFirst,missionCicdClaimed:claimedCicd},chapter);
+  const claimChapter = useGame((s) => s.claimChapterReward);
+  const pending = useGame((s) => s.actionPending);
+  const ready = requirements.length === 0;
+  const tasks = [
+    { label: 'Lesson', done: progress.lessonCompleted, tab: 'lesson' as const },
+    { label: 'Practical challenge', done: progress.challengeCompleted, tab: 'challenge' as const },
+    { label: 'Three-question quiz', done: progress.quizPassed, tab: 'quiz' as const },
+    { label: 'Required buildings', done: definition.requiredBuildings.every((type) => buildings.some((b) => b.type === type && b.status === 'active')), tab: null },
+  ];
+  return <section className="mission-card">
+    <div className="mission-title"><span className="mission-icon">{chapter === 'git' ? <GitBranch size={15}/> : <Workflow size={15}/>}</span><div><small>CHAPTER {definition.headquartersLevel} · HQ {definition.headquartersLevel}</small><strong>{definition.title}</strong></div></div>
+    <div className="chapter-task-list">{tasks.map((task) => <button key={task.label} className="chapter-task" onClick={() => task.tab ? onOpenLearning(task.tab,chapter) : onOpenBuildings()}><span className={cn('mission-check',task.done&&'done')}>{task.done?<CheckCircle2 size={14}/>:<ArrowRight size={13}/>}</span><b>{task.label}</b><small>{task.done?'Complete':'Open'}</small></button>)}</div>
+    {!progress.rewardClaimed && ready && <button className="claim-button" onClick={() => { void claimChapter(chapter); }} disabled={pending}><Gift size={14}/> Claim chapter reward</button>}
+    {progress.rewardClaimed && <div className="mission-next"><ArrowUpCircle size={13}/> {chapter === 'git' ? 'Upgrade headquarters to unlock CI/CD' : chapter === 'cicd' ? 'Upgrade headquarters to unlock Docker' : 'Cloud curriculum preview only'}</div>}
+    {!ready && <small className="mission-locked">{requirements[0]}</small>}
+    <button type="button" className="expedition-open-button" onClick={onOpenExpedition}><Swords size={14}/><span><b>Training &amp; expeditions</b><small>Optional repeatable single-player activity</small></span><ArrowRight size={14}/></button>
+  </section>;
+}
+
+function ExpeditionModal({onClose,onOpenBuildings}:{onClose:()=>void;onOpenBuildings:()=>void}) {
+  const buildings=useGame((s)=>s.buildings);
+  const scouts=useGame((s)=>s.scouts);
+  const trainingUntil=useGame((s)=>s.scoutTrainingUntil);
+  const elixir=useGame((s)=>s.elixir);
+  const attempts=useGame((s)=>s.expeditionAttemptsToday);
+  const attemptDay=useGame((s)=>s.expeditionDay);
+  const lastAt=useGame((s)=>s.lastExpeditionAt);
+  const lastResult=useGame((s)=>s.lastExpeditionResult);
+  const pending=useGame((s)=>s.actionPending);
+  const train=useGame((s)=>s.trainScout);
+  const run=useGame((s)=>s.runExpedition);
+  const [deployed,setDeployed]=React.useState(1);
+  const [now,setNow]=React.useState(()=>Date.now());
+  const [feedback,setFeedback]=React.useState('');
+  React.useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),1000);return()=>window.clearInterval(timer);},[]);
+  React.useEffect(()=>{const closeOnEscape=(event:KeyboardEvent)=>{if(event.key==='Escape')onClose();};window.addEventListener('keydown',closeOnEscape);return()=>window.removeEventListener('keydown',closeOnEscape);},[onClose]);
+  const guild=buildings.find((building)=>building.type==='automation_guild');
+  const trainingRemaining=Math.max(0,(trainingUntil??0)-now);
+  const day=utcDayKey(now);
+  const gate=evaluateExpedition({guildOnline:guild?.status==='active',scouts,trainingUntil,lastExpeditionAt:lastAt,attemptsToday:attempts,attemptDay},deployed,now);
+  const trainDisabled=pending||!guild||guild.status!=='active'||trainingRemaining>0||scouts>=SCOUT.capacity||elixir<SCOUT.trainingCostElixir;
+  const trainingStatus=!guild?'Build the Automation Guild to unlock Scout training.':guild.status==='constructing'?'Finish Automation Guild construction first.':trainingRemaining>0?`Training completes in ${Math.ceil(trainingRemaining/1000)} seconds.`:scouts>=SCOUT.capacity?`Army capacity reached (${SCOUT.capacity}). Deploy a Scout before training more.`:elixir<SCOUT.trainingCostElixir?`Need ${SCOUT.trainingCostElixir} Elixir to train a Scout.`:'One Scout takes 12 seconds and costs 30 Elixir.';
+  const handleTrain=async()=>{const message=await train();setFeedback(message??'Scout training started. The unit will join your saved army when its timer finishes.');};
+  const handleDeploy=async()=>{const result=await run(deployed);if(result.status==='blocked'){setFeedback(result.message);return;}const summary=result.summary;setFeedback(summary.outcome==='victory'?`Victory. ${summary.survivors} Scout returned; ${summary.reward.xp} XP, ${summary.reward.buildPower} BuildPower, and ${summary.reward.gold} Gold were added.`:`The camp held. Your Scouts lost the engagement; no victory reward was granted. Retrain and try a stronger deployment.`);};
+  return <div className="learning-overlay expedition-overlay" role="presentation" onMouseDown={(event)=>{if(event.target===event.currentTarget)onClose();}}>
+    <section className="learning-dialog expedition-dialog" role="dialog" aria-modal="true" aria-labelledby="expedition-title">
+      <header className="learning-heading"><div><span className="dock-kicker">SINGLE-PLAYER TRAINING GROUND</span><h2 id="expedition-title">Train &amp; deploy Scouts</h2><p>{EXPEDITION_RULES.description}</p></div><button type="button" className="modal-close" onClick={onClose} aria-label="Close training and expedition panel"><X size={19}/></button></header>
+      {!guild?<div className="expedition-locked"><Users size={23}/><h3>Open the Automation Guild</h3><p>It is an optional village structure. BuildPower cost: 10. Scouts train there for a repeatable, deterministic encounter.</p><button type="button" className="primary-action" onClick={onOpenBuildings}>Open building catalogue<ArrowRight size={15}/></button></div>:<>
+        <section className="expedition-section"><div className="expedition-section-heading"><div><small>TRAINING ROSTER</small><h3>Scout</h3></div><span className="expedition-count"><Users size={15}/>{scouts} / {SCOUT.capacity}</span></div>
+          <p>A low-cost recon unit. Each Scout contributes {SCOUT.strength} deployment strength. Training is saved as a finish timestamp, so a refresh does not restart it.</p>
+          {trainingRemaining>0&&<div className="training-progress" role="status"><Timer size={14}/> Training in progress · {Math.ceil(trainingRemaining/1000)}s remaining</div>}
+          <button type="button" className="primary-action" onClick={()=>{void handleTrain();}} disabled={trainDisabled}><Users size={15}/>{pending?'Saving…':trainingRemaining>0?'Scout is training':`Train Scout · ${SCOUT.trainingCostElixir} Elixir`}</button>
+          <small className="expedition-hint">{trainingStatus}</small>
+        </section>
+        <section className="expedition-section"><div className="expedition-section-heading"><div><small>REPEATABLE ENCOUNTER</small><h3>{EXPEDITION_RULES.title}</h3></div><span className="expedition-count"><Swords size={15}/>{attemptDay===day?attempts:0} / {EXPEDITION_RULES.attemptsPerUtcDay} today</span></div>
+          <p>Threat strength: {EXPEDITION_RULES.threat}. One Scout has strength {SCOUT.strength}; two can overpower the camp. Victory costs at least one Scout, while a failed deployment loses every deployed unit.</p>
+          <div className="deployment-choice" role="group" aria-label="Choose Scouts to deploy">{[1,2,3].map((count)=><button type="button" key={count} className={cn('deployment-option',deployed===count&&'selected')} disabled={count>scouts} onClick={()=>{setDeployed(count);setFeedback('');}}>{count} Scout{count===1?'':'s'}<small>Strength {count*SCOUT.strength}</small></button>)}</div>
+          <button type="button" className="expedition-deploy" disabled={pending||!gate.ready} onClick={()=>{void handleDeploy();}}><Swords size={16}/>{pending?'Resolving…':'Start expedition'}</button>
+          {gate.ready===false&&<small className="expedition-hint" role="status">{gate.message}</small>}
+          <small className="expedition-hint">Victory reward: {EXPEDITION_RULES.reward.xp} XP, {EXPEDITION_RULES.reward.buildPower} BuildPower, and up to {EXPEDITION_RULES.reward.gold} Gold. Eight attempts per UTC day; 30-second recovery between attempts.</small>
+        </section>
+        {lastResult&&<div className={cn('expedition-result',lastResult.outcome==='victory'?'won':'lost')} role="status"><strong>Last result: {lastResult.outcome==='victory'?'Victory':'Defeat'}</strong><span>Deployed {lastResult.deployed} · strength {lastResult.strength}/{lastResult.threat} · {lastResult.survivors} returned</span></div>}
+        {feedback&&<div className="learning-feedback" role="status">{feedback}</div>}
+      </>}
+    </section>
+  </div>;
+}
+
+function EconomyModal({onClose,onOpenBuildings}:{onClose:()=>void;onOpenBuildings:()=>void}) {
+  const buildings=useGame((s)=>s.buildings);
+  const seeds=useGame((s)=>s.cropSeeds);
+  const crops=useGame((s)=>s.cropInventory);
+  const products=useGame((s)=>s.processedInventory);
+  const plots=useGame((s)=>s.farmPlots);
+  const gold=useGame((s)=>s.gold);
+  const job=useGame((s)=>s.processingJob);
+  const fulfilled=useGame((s)=>s.ordersFulfilled);
+  const plant=useGame((s)=>s.plantCrop);
+  const harvest=useGame((s)=>s.harvestCrop);
+  const startProcessing=useGame((s)=>s.startProcessing);
+  const collectProcessed=useGame((s)=>s.collectProcessed);
+  const sellCrop=useGame((s)=>s.sellCrop);
+  const sellProduct=useGame((s)=>s.sellProduct);
+  const fulfillOrder=useGame((s)=>s.fulfillOrder);
+  const [tab,setTab]=React.useState<'farm'|'workshop'|'orders'>('farm');
+  const [now,setNow]=React.useState(()=>Date.now());
+  const [feedback,setFeedback]=React.useState('');
+  React.useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),1000);return()=>window.clearInterval(timer);},[]);
+  React.useEffect(()=>{const closeOnEscape=(event:KeyboardEvent)=>{if(event.key==='Escape')onClose();};window.addEventListener('keydown',closeOnEscape);return()=>window.removeEventListener('keydown',closeOnEscape);},[onClose]);
+  const farm=buildings.find((building)=>building.type==='crop_farm');
+  const workshop=buildings.find((building)=>building.type==='processing_workshop');
+  const goldCap=BASE_STORAGE_CAPACITY+buildings.filter((building)=>building.type==='gold_storage'&&building.status==='active').reduce((total,building)=>total+(BUILDING_CATALOG.gold_storage.capacityBonus??0)*building.level,0);
+  const goldSpace=Math.max(0,goldCap-gold);
+  const totalCrops=Object.values(crops).reduce((sum,value)=>sum+value,0);
+  const totalProducts=Object.values(products).reduce((sum,value)=>sum+value,0);
+  const report=(message:string|null)=>setFeedback(message??'Action completed and saved.');
+  const cropLines=(order:typeof VILLAGE_ORDERS[OrderId])=>Object.entries(order.cropRequirements).map(([id,amount])=>({label:CROPS[id as CropId].name,have:crops[id as CropId],need:amount??0}));
+  const productLines=(order:typeof VILLAGE_ORDERS[OrderId])=>Object.entries(order.productRequirements).map(([id,amount])=>({label:PROCESSING_RECIPES[id as ProcessedGoodId].name,have:products[id as ProcessedGoodId],need:amount??0}));
+  return <div className="learning-overlay economy-overlay" role="presentation" onMouseDown={(event)=>{if(event.target===event.currentTarget)onClose();}}>
+    <section className="learning-dialog economy-dialog" role="dialog" aria-modal="true" aria-labelledby="economy-title">
+      <header className="learning-heading"><div><span className="dock-kicker">GREENFIELD ECONOMY</span><h2 id="economy-title">Farm, workshop &amp; orders</h2><p>Grow reusable crops, turn them into products, and trade village goods for repeatable progression rewards.</p></div><button type="button" className="modal-close" onClick={onClose} aria-label="Close farm and orders"><X size={19}/></button></header>
+      <nav className="economy-tabs" aria-label="Village economy sections">
+        <button type="button" className={tab==='farm'?'active':''} onClick={()=>{setTab('farm');setFeedback('');}}>Farm</button>
+        <button type="button" className={tab==='workshop'?'active':''} onClick={()=>{setTab('workshop');setFeedback('');}}>Processing workshop</button>
+        <button type="button" className={tab==='orders'?'active':''} onClick={()=>{setTab('orders');setFeedback('');}}>Order board</button>
+      </nav>
+      <main className="economy-scroll">
+        {tab==='farm'&&<>
+          {!farm?<div className="economy-gate"><h3>Build the Crop Farm</h3><p>The starter farm is available for 0 BuildPower after the Git Base is online. It includes three plots and reusable starter seeds.</p><button type="button" className="primary-action" onClick={onOpenBuildings}>Open building catalogue<ArrowRight size={15}/></button></div>:farm.status==='constructing'?<div className="economy-gate"><h3>Crop Farm construction</h3><p>Your three plots become available when the farm finishes building.</p></div>:<>
+            <div className="economy-summary"><strong>Crop inventory</strong><span>{totalCrops} / {FARM_RULES.cropCapacity}</span>{Object.entries(CROPS).map(([id,crop])=><span key={id}>{crop.name}: {crops[id as CropId]} · {seeds[id as CropId]} seeds</span>)}</div>
+            <div className="farm-plot-grid">{plots.map((plot,index)=>{
+              const crop=plot?CROPS[plot.cropId]:null;
+              const progress=plot?Math.min(100,Math.max(0,(now-plot.plantedAt)/(plot.readyAt-plot.plantedAt)*100)):0;
+              const ready=Boolean(plot&&now>=plot.readyAt);
+              return <article className="farm-plot-card" key={index}>
+                <div className="farm-plot-heading"><strong>Plot {index+1}</strong><small>{plot?ready?'Ready to harvest':'Growing':'Empty'}</small></div>
+                {plot&&crop?<><h3>{crop.name}</h3><div className="farm-progress"><i style={{width:`${progress}%`}}/></div><small className="farm-details">Yield {crop.yield} · sell for {crop.goldPerUnit} Gold each · {Math.max(0,Math.ceil((plot.readyAt-now)/1000))}s remaining</small><button type="button" className="primary-action" disabled={!ready} onClick={()=>report(harvest(index,now))}>{ready?'Harvest crop':'Growing'}</button></>:<><p>Choose a seed. Harvesting returns one seed for the next cycle.</p><div className="seed-choice-list">{(Object.keys(CROPS) as CropId[]).map((cropId)=><button type="button" key={cropId} disabled={seeds[cropId]<1} onClick={()=>report(plant(index,cropId,now))}><b>{CROPS[cropId].name}</b><small>{CROPS[cropId].yield} crop · {Math.ceil(CROPS[cropId].growthMs/1000)}s · {seeds[cropId]} seeds</small></button>)}</div></>}
+              </article>;
+            })}</div>
+            <div className="economy-inventory-list"><strong>Sell harvested crops</strong>{(Object.keys(CROPS) as CropId[]).map((cropId)=><div key={cropId}><span>{CROPS[cropId].name} · {crops[cropId]} in storage</span><button type="button" disabled={crops[cropId]<1} onClick={()=>report(sellCrop(cropId,crops[cropId],now))}>Sell all</button></div>)}</div>
+          </>}
+        </>}
+        {tab==='workshop'&&<>
+          {!workshop?<div className="economy-gate"><h3>Processing Workshop is optional</h3><p>Build it to turn crops into higher-value flour, jam, and herbal tonic. Raw crop orders remain available without it.</p><button type="button" className="primary-action" onClick={onOpenBuildings}>Open building catalogue<ArrowRight size={15}/></button></div>:workshop.status==='constructing'?<div className="economy-gate"><h3>Workshop construction</h3><p>Processing recipes unlock when construction completes.</p></div>:<>
+            <div className="economy-summary"><strong>Processed goods</strong><span>{totalProducts} / {FARM_RULES.productCapacity} storage · workshop level {workshop.level}</span>{(Object.keys(PROCESSING_RECIPES) as ProcessedGoodId[]).map((id)=><span key={id}>{PROCESSING_RECIPES[id].name}: {products[id]}</span>)}</div>
+            {job&&<section className="processing-job"><div><strong>{PROCESSING_RECIPES[job.recipeId].name} in progress</strong><small>{now>=job.readyAt?'Ready to collect':`${Math.ceil((job.readyAt-now)/1000)} seconds remain`}</small></div><button type="button" className="primary-action" disabled={now<job.readyAt} onClick={()=>report(collectProcessed(now))}>{now>=job.readyAt?'Collect product':'Processing'}</button></section>}
+            <div className="recipe-grid">{(Object.keys(PROCESSING_RECIPES) as ProcessedGoodId[]).map((recipeId)=>{const recipe=PROCESSING_RECIPES[recipeId];const enough=crops[recipe.inputCrop]>=recipe.inputAmount;return <article className="recipe-card" key={recipeId}><h3>{recipe.name}</h3><p>{recipe.inputAmount} {CROPS[recipe.inputCrop].name} → {recipe.outputAmount} product · {Math.ceil(recipe.durationMs/workshop.level/1000)}s</p><small>Sell value: {recipe.goldPerUnit} Gold each</small><button type="button" className="primary-action" disabled={Boolean(job)||!enough} onClick={()=>report(startProcessing(recipeId,now))}>{job?'Workshop busy':`Start · ${recipe.inputAmount} ${CROPS[recipe.inputCrop].name}`}</button><small>{!enough?`Need ${recipe.inputAmount-crops[recipe.inputCrop]} more ${CROPS[recipe.inputCrop].name.toLowerCase()}.`:job?'Finish the current batch first.':'Inputs are available.'}</small></article>;})}</div>
+            <div className="economy-inventory-list"><strong>Sell processed goods</strong>{(Object.keys(PROCESSING_RECIPES) as ProcessedGoodId[]).map((goodId)=><div key={goodId}><span>{PROCESSING_RECIPES[goodId].name} · {products[goodId]} in storage</span><button type="button" disabled={products[goodId]<1} onClick={()=>report(sellProduct(goodId,products[goodId],now))}>Sell all</button></div>)}</div>
+          </>}
+        </>}
+        {tab==='orders'&&<div className="order-grid">{(Object.keys(VILLAGE_ORDERS) as OrderId[]).map((orderId)=>{const order=VILLAGE_ORDERS[orderId];const requirements=[...cropLines(order),...productLines(order)];const ready=requirements.every((line)=>line.have>=line.need);const canPayGold=goldSpace>=order.reward.gold;return <article className="order-card" key={orderId}><div className="order-heading"><div><small>REPEATABLE VILLAGE ORDER</small><h3>{order.name}</h3></div><span>× {fulfilled[orderId]}</span></div><p>{order.description}</p><ul>{requirements.map((line)=><li key={line.label} className={line.have>=line.need?'met':''}>{line.label}: {line.have} / {line.need}</li>)}</ul><div className="order-reward">Reward · {order.reward.buildPower} BP · {order.reward.gold} Gold · {order.reward.xp} XP</div><button type="button" className="primary-action" disabled={!ready||!canPayGold} onClick={()=>report(fulfillOrder(orderId,now))}>{!ready?'Gather listed goods':canPayGold?'Fulfil order':'Free Gold storage first'}</button>{!ready&&<small>Harvest crops or complete the matching workshop recipe first.</small>}{ready&&!canPayGold&&<small>Free {order.reward.gold-goldSpace} Gold of storage; your goods will remain safe until delivery.</small>}</article>;})}</div>}
+        {feedback&&<div className="learning-feedback" role="status">{feedback}</div>}
+      </main>
+    </section>
+  </div>;
+}
+
+function TechPanel({onOpenLearning,onShowInspection}:{onOpenLearning:OpenLearning;onShowInspection:()=>void}) {
+  const selectedId = useGame((s) => s.selectedId);
+  const buildings = useGame((s) => s.buildings);
+  const chapterProgress = useGame((s) => s.chapterProgress);
+  const gitClaimed = useGame((s) => s.missionGitClaimed);
+  const cicdClaimed = useGame((s) => s.missionCicdClaimed);
+  const git = buildings.find((building) => building.type === 'git_base');
+  const workshop = buildings.find((building) => building.type === 'pipeline_workshop');
+  const dockerYard = buildings.find((building) => building.type === 'docker_yard');
+  const hq = headquartersLevel(buildings);
+  const activeChapter: ChapterId = hq >= 3 ? 'docker' : hq >= 2 ? 'cicd' : 'git';
+  const gitStatus = !git ? 'Build Git Base' : git.status === 'constructing' ? 'Under construction' : !gitClaimed ? 'Claim First Sprint reward' : chapterProgress.git.rewardClaimed ? 'Chapter complete' : 'Learning chapter';
+  const cicdStatus = hq < 2 ? 'Requires HQ 2' : !workshop ? 'Build Pipeline Workshop' : workshop.status === 'constructing' ? 'Under construction' : !cicdClaimed ? 'Claim CI/CD milestone' : chapterProgress.cicd.rewardClaimed ? 'Chapter complete' : 'Learning chapter';
+  const dockerStatus = hq < 3 ? 'Requires HQ 3' : !dockerYard ? 'Build Docker Yard' : dockerYard.status === 'constructing' ? 'Under construction' : chapterProgress.docker.rewardClaimed ? 'Chapter complete' : 'Learning chapter';
+  return <aside className="tech-card"><div className="tech-title"><Workflow size={16}/><span>DEVOPS ROADMAP</span></div>
+    <button type="button" className={cn('tech-step',gitClaimed&&chapterProgress.git.rewardClaimed?'done':'ready')} onClick={() => onOpenLearning('lesson','git')}><span className="tech-dot"><GitBranch size={14}/></span><span><b>Git Fundamentals</b><small>{gitStatus}</small></span>{chapterProgress.git.rewardClaimed&&<CheckCircle2 size={15}/>}</button>
+    <button type="button" className={cn('tech-step',hq>=2?'ready':'locked')} onClick={() => onOpenLearning('lesson','cicd')}><span className="tech-dot">{hq>=2?<Workflow size={14}/>:<Lock size={13}/>}</span><span><b>CI / CD · Jenkins</b><small>{cicdStatus}</small></span>{chapterProgress.cicd.rewardClaimed&&<CheckCircle2 size={15}/>}</button>
+    <button type="button" className={cn('tech-step',hq>=3?'ready':'locked')} onClick={() => onOpenLearning('lesson','docker')}><span className="tech-dot">{hq>=3?<Box size={14}/>:<Lock size={13}/>}</span><span><b>Docker / containers</b><small>{dockerStatus}</small></span>{chapterProgress.docker.rewardClaimed&&<CheckCircle2 size={15}/>}</button>
+    <div className="tech-step locked"><span className="tech-dot"><Lock size={13}/></span><span><b>Cloud / deployment</b><small>Preview only · not playable yet</small></span></div>
+     <button className="roadmap-button" onClick={() => onOpenLearning('lesson',activeChapter)}><BookOpen size={13}/> Open current lesson</button>
+     {selectedId&&<button type="button" className="roadmap-button" onClick={onShowInspection}>Return to building inspection</button>}
+  </aside>;
+}
+
+function FocusButton() { const focus=useGame((s)=>s.requestFocus);return <button className="focus-button" title="Focus headquarters" onClick={focus}><Crosshair size={18}/><span>FOCUS HQ</span></button>; }
+
+function LearningModal({initialTab,initialChapter,onClose}:{initialTab:LearningTab;initialChapter:ChapterId;onClose:()=>void}) {
+  const buildings=useGame((s)=>s.buildings);
+  const missionGitClaimed=useGame((s)=>s.missionGitClaimed);
+  const missionCicdClaimed=useGame((s)=>s.missionCicdClaimed);
+  const chapterProgress=useGame((s)=>s.chapterProgress);
+  const [chapter,setChapter]=React.useState<ChapterId>(initialChapter);
+  const [tab,setTab]=React.useState<LearningTab>(initialTab);
+  const [feedback,setFeedback]=React.useState('');
+  const [quizResult,setQuizResult]=React.useState<QuizResult|null>(null);
+  const progress=useGame((s)=>s.chapterProgress[chapter]);
+  const markLesson=useGame((s)=>s.markLessonSection);
+  const completeChallenge=useGame((s)=>s.completeChallengeStep);
+  const answerQuiz=useGame((s)=>s.answerQuiz);
+  const submitQuiz=useGame((s)=>s.submitQuiz);
+  const definition=CHAPTERS[chapter];
+  const activeSection=definition.lessonSections.find((section)=>!progress.lessonSections.includes(section.id));
+  const challenge=definition.challengeSteps[progress.challengeStep];
+  const challengeUnlocked=progress.lessonCompleted;
+  const quizUnlocked=progress.challengeCompleted;
+  const accessState={buildings,missionGitClaimed,missionCicdClaimed,chapterProgress};
+  const chapterGate=chapterAccessRequirement(accessState,chapter);
+  const lessonStatus=chapterGate?'Locked':progress.lessonCompleted?'Completed':progress.lessonSections.length?'In progress':'Not started';
+  const challengeStatus=chapterGate||!challengeUnlocked?'Locked':progress.challengeCompleted?'Completed':progress.challengeStep?'In progress':'Not started';
+  const quizStatus=chapterGate||!quizUnlocked?'Locked':progress.quizPassed?'Completed':progress.quizAttempts?'In progress':'Not started';
+  React.useEffect(()=>{setTab(initialTab);},[initialTab]);
+  React.useEffect(()=>{setChapter(initialChapter);},[initialChapter]);
+  React.useEffect(()=>{
+    const onKeyDown=(event:KeyboardEvent)=>{if(event.key==='Escape')onClose();};
+    window.addEventListener('keydown',onKeyDown);
+    return ()=>window.removeEventListener('keydown',onKeyDown);
+  },[onClose]);
+  const setActiveTab=(next:LearningTab)=>{setFeedback('');setQuizResult(null);setTab(next);};
+  const handleChoice=(choiceId:string)=>{
+    if(!challenge)return;
+    const message=completeChallenge(chapter,choiceId);
+    setFeedback(message);
+  };
+  const handleQuizSubmit=()=>{
+    const result=submitQuiz(chapter);
+    setQuizResult(result);
+    setFeedback(result.missing?`Answer all ${result.total} questions before submitting.`:result.passed?`Passed: ${result.score}/${result.total}. The quiz reward was recorded once.`:`${result.score}/${result.total} correct. Review each explanation, change your answers, and retry.`);
   };
 
-  return (
-    <div className="absolute bottom-6 right-6 z-20 w-72 pointer-events-auto flex flex-col gap-2">
-      {flash && (
-        <div className="sky-glass border border-sky-neon/40 rounded-xl p-3 flex items-center gap-2 text-sky-neon">
-          <Sparkles className="w-4 h-4 animate-bounce" />
-          <span className="text-[10px] font-black uppercase tracking-wider">Reward Claimed: +{GIT_MISSION_REWARD} BuildPower</span>
-        </div>
-      )}
-      <div className="sky-glass rounded-2xl p-4 border border-sky-electric/20 shadow-xl">
-        <div className="text-[10px] font-black uppercase tracking-[0.25em] text-sky-neon mb-3">First Sprint</div>
-        <div className={cn(
-          'p-3 rounded-xl border flex flex-col gap-2',
-          claimed ? 'border-emerald-500/20 opacity-70' : complete ? 'border-sky-neon/40 bg-sky-neon/5' : 'border-sky-electric/10'
-        )}>
-          <div className="flex items-center gap-2">
-            {claimed && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />}
-            <span className="text-[11px] font-black text-white uppercase tracking-tight">Establish Version Control</span>
-          </div>
-          <p className="text-[9px] text-slate-400">Build and activate your Git Base.</p>
-          {claimed ? (
-            <span className="text-[9px] font-black text-emerald-400 uppercase tracking-widest">Merged ✓</span>
-          ) : complete ? (
-            <button
-              onClick={onClaim}
-              className="py-1.5 bg-sky-neon text-slate-950 rounded-lg font-black text-[10px] uppercase tracking-wider flex items-center justify-center gap-1.5 active:scale-95 transition-transform"
-            >
-              <Gift className="w-3.5 h-3.5" /> Claim +{GIT_MISSION_REWARD} BP
-            </button>
-          ) : (
-            <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest">In Progress…</span>
-          )}
-        </div>
-      </div>
-    </div>
-  );
+  const answeredCount=definition.quiz.filter((question)=>Boolean(progress.quizAnswers[question.id])).length;
+  return <div className="learning-overlay" role="presentation"><section className="learning-dialog" role="dialog" aria-modal="true" aria-labelledby="learning-title">
+    <header className="learning-heading"><div><span className="dock-kicker">CLASHING DEVTOOLS · CHAPTER {definition.headquartersLevel} · {definition.topic.toUpperCase()}</span><h2 id="learning-title">{definition.title}</h2><p>{definition.summary}</p></div><button type="button" className="modal-close" onClick={onClose} aria-label="Close learning hub"><X size={19}/></button></header>
+    <div className="chapter-switcher" aria-label="Chapter roadmap">{(['git','cicd','docker'] as ChapterId[]).map((chapterId)=>{const reason=chapterAccessRequirement(accessState,chapterId);return <button type="button" key={chapterId} className={cn(chapter===chapterId&&'active',reason&&'chapter-locked')} aria-current={chapter===chapterId?'page':undefined} onClick={()=>{setChapter(chapterId);setFeedback('');setQuizResult(null);}}>{`Chapter ${CHAPTERS[chapterId].headquartersLevel} · ${CHAPTERS[chapterId].title}`}{reason&&<Lock size={12} aria-label="Locked"/>}</button>;})}</div>
+    {!chapterGate&&<div className="learning-objectives"><strong>Learning objectives</strong><ul>{definition.objectives.map((objective)=><li key={objective}>{objective}</li>)}</ul></div>}
+    <nav className="learning-tabs" aria-label="Chapter activities">
+      <button type="button" className={cn(tab==='lesson'&&'active')} aria-pressed={tab==='lesson'} onClick={()=>setActiveTab('lesson')}><BookOpen size={14}/><span className="learning-tab-copy">Lesson<small>{lessonStatus}</small></span>{progress.lessonCompleted&&<CheckCircle2 size={13}/>}</button>
+      <button type="button" className={cn(tab==='challenge'&&'active')} aria-pressed={tab==='challenge'} onClick={()=>setActiveTab('challenge')}><Hammer size={14}/><span className="learning-tab-copy">Practical<small>{challengeStatus}</small></span>{progress.challengeCompleted&&<CheckCircle2 size={13}/>}</button>
+      <button type="button" className={cn(tab==='quiz'&&'active')} aria-pressed={tab==='quiz'} onClick={()=>setActiveTab('quiz')}><GraduationCap size={14}/><span className="learning-tab-copy">Quiz<small>{quizStatus}</small></span>{progress.quizPassed&&<CheckCircle2 size={13}/>}</button>
+    </nav>
+    <main className="learning-scroll" key={`${chapter}:${tab}`}>
+      {chapterGate ? <div className="learning-locked" role="status"><Lock size={19}/><div><b>{definition.title} is locked</b><p>{chapterGate}</p><p>Completed village chapters remain saved. Meet this requirement to open the learning material.</p></div></div> : <>
+        {tab==='lesson'&&<div className="learning-content">
+          {activeSection ? <><div className="content-progress">SECTION {progress.lessonSections.length+1} OF {definition.lessonSections.length} · {definition.xpRewards.lesson} XP ON COMPLETION</div><h3>{activeSection.title}</h3><p>{activeSection.body}</p><div className="objective-tag">Objective · {activeSection.objective}</div><div className="lesson-detail-grid"><section><small>CONCRETE EXAMPLE</small><p>{activeSection.example}</p></section><section><small>WHY IT MATTERS</small><p>{activeSection.whyItMatters}</p></section></div><MentorTeachingNote title="Connect it to the workflow">Once you understand this idea, record the section to move through the lesson. The practical activity will ask you to apply the same concept.</MentorTeachingNote><button type="button" className="primary-action" onClick={()=>{const ok=markLesson(chapter,activeSection.id);setFeedback(ok?'Section recorded in your chapter progress.':'This lesson is not available yet.');}}>{progress.lessonSections.length+1===definition.lessonSections.length?'Finish lesson':'Mark read & continue'}<ArrowRight size={15}/></button></> : <div className="activity-complete"><CheckCircle2 size={24}/><h3>Lesson complete</h3><p>{definition.xpRewards.lesson} XP recorded. Continue to the practical challenge.</p><button type="button" className="primary-action" onClick={()=>setActiveTab('challenge')}>Open practical activity<ArrowRight size={15}/></button></div>}
+        </div>}
+        {tab==='challenge'&&<div className="learning-content">
+          {!challengeUnlocked ? <div className="learning-locked"><Lock size={18}/><div><b>Practical task locked</b><p>Complete every lesson section before starting this activity.</p><button type="button" className="secondary-action" onClick={()=>setActiveTab('lesson')}>Open lesson</button></div></div> : challenge ? <><div className="content-progress">PRACTICAL ACTIVITY · ACTION {progress.challengeStep+1} OF {definition.challengeSteps.length}</div><h3>{definition.challengeTitle}</h3><p>{challenge.prompt}</p><div className="objective-tag">Concept practiced · {challenge.objective}</div><p className="activity-criteria"><b>Completion criteria:</b> choose the safe action for each stage. Your selected decisions are validated and saved as chapter progress; this is a game simulation and does not run an external DevOps tool.</p><details className="activity-hint"><summary>Ask Patch for a hint</summary><p>{challenge.hint}</p></details><div className="activity-choices">{challenge.choices.map((choice)=><button type="button" key={choice.id} onClick={()=>handleChoice(choice.id)}>{choice.label}<ArrowRight size={14}/></button>)}</div></> : <div className="activity-complete"><CheckCircle2 size={24}/><h3>Practical task complete</h3><p>{definition.xpRewards.challenge} XP recorded. Your choices were validated and saved with chapter progress.</p><button type="button" className="primary-action" onClick={()=>setActiveTab('quiz')}>Continue to quiz<ArrowRight size={15}/></button></div>}
+        </div>}
+        {tab==='quiz'&&<div className="learning-content quiz-content">
+          {!quizUnlocked ? <div className="learning-locked"><Lock size={18}/><div><b>Quiz locked</b><p>Complete the practical challenge before taking this quiz.</p><button type="button" className="secondary-action" onClick={()=>setActiveTab('challenge')}>Open practical task</button></div></div> : <>
+            {progress.quizPassed ? <><div className="activity-complete quiz-summary" role="status"><CheckCircle2 size={24}/><h3>Quiz passed · {definition.quiz.length}/{definition.quiz.length}</h3><p>All answers were correct. {definition.xpRewards.quiz} XP was recorded through the validated quiz reward path.</p><button type="button" className="secondary-action" onClick={()=>setActiveTab('lesson')}>Review lesson</button></div><div className="quiz-review-answers" aria-label="Quiz answer explanations">{definition.quiz.map((question,index)=><section key={question.id}><strong>{index+1}. {question.prompt}</strong><p>{question.explanation}</p><small>Correct answer: {question.answers.find((answer)=>answer.id===question.correctAnswerId)?.text}</small></section>)}</div></> : <>
+              <div className="content-progress">QUIZ · {answeredCount} OF {definition.quiz.length} ANSWERED · ALL {definition.quiz.length} MUST BE CORRECT TO PASS · ATTEMPTS {progress.quizAttempts}</div>
+              {definition.quiz.map((question,index)=><fieldset className="quiz-question" key={question.id}><legend>{index+1}. {question.prompt}</legend>{question.answers.map((answer)=><label key={answer.id} className={cn('quiz-answer',progress.quizAnswers[question.id]===answer.id&&'selected')}><input type="radio" name={question.id} checked={progress.quizAnswers[question.id]===answer.id} onChange={()=>{answerQuiz(chapter,question.id,answer.id);setQuizResult(null);setFeedback('');}}/><span>{answer.text}</span></label>)}
+                {quizResult&&quizResult.missing===0&&<p className={progress.quizAnswers[question.id]===question.correctAnswerId?'answer-explanation correct':'answer-explanation'}>{progress.quizAnswers[question.id]===question.correctAnswerId?'Correct. ':'Review. '}{question.explanation}{progress.quizAnswers[question.id]!==question.correctAnswerId&&` Correct answer: ${question.answers.find((answer)=>answer.id===question.correctAnswerId)?.text}`}</p>}
+              </fieldset>)}
+              <button type="button" className="primary-action" onClick={handleQuizSubmit} disabled={answeredCount<definition.quiz.length}>{answeredCount<definition.quiz.length?`Answer all ${definition.quiz.length} questions`:quizResult?.passed?'Passed':quizResult?'Try quiz again':'Submit answers'}<ArrowRight size={15}/></button>
+              {quizResult&&!quizResult.passed&&quizResult.missing===0&&<button type="button" className="secondary-action" onClick={()=>{setQuizResult(null);setFeedback('Review your selected answers, then submit another attempt.');}}>Try again</button>}
+              {quizResult&&!quizResult.passed&&quizResult.missing===0&&<button type="button" className="secondary-action" onClick={()=>setActiveTab('lesson')}>Review the lesson</button>}
+            </>}
+          </>}
+        </div>}
+      </>}
+      {feedback&&<div className={cn('learning-feedback',quizResult&&!quizResult.passed&&quizResult.missing===0&&'feedback-error')} role="status">{feedback}</div>}
+    </main>
+  </section></div>;
 }
 
-function TechPanel() {
-  const gitActive = useGame((s) => s.buildings.some((b) => b.type === 'git_base' && b.status === 'active'));
-  const revealed = useGame((s) => s.techCiCdRevealed);
-  return (
-    <div className="absolute top-4 right-4 z-20 w-56 pointer-events-none">
-      <div className="sky-glass rounded-2xl p-3 border border-sky-electric/20 shadow-xl">
-        <div className="text-[10px] font-black uppercase tracking-[0.25em] text-sky-electric mb-3">Tech Tree</div>
-        <div className="flex flex-col gap-2">
-          <div className={cn(
-            'p-2.5 rounded-xl border flex items-center gap-2.5',
-            gitActive ? 'border-emerald-500/40 bg-emerald-500/5' : 'border-sky-electric/10'
-          )}>
-            <GitBranch className={cn('w-4 h-4', gitActive ? 'text-emerald-400' : 'text-slate-500')} />
-            <div className="flex flex-col">
-              <span className="text-[10px] font-black text-white uppercase tracking-tight">Version Control</span>
-              <span className={cn('text-[8px] font-black uppercase tracking-widest', gitActive ? 'text-emerald-400' : 'text-slate-500')}>
-                {gitActive ? 'Unlocked' : 'Pending'}
-              </span>
-            </div>
-          </div>
-          <div className={cn(
-            'p-2.5 rounded-xl border flex items-center gap-2.5 transition-all',
-            revealed ? 'border-sky-neon/30 bg-sky-neon/5' : 'border-slate-800 opacity-50'
-          )}>
-            {revealed ? <Workflow className="w-4 h-4 text-sky-neon" /> : <Lock className="w-4 h-4 text-slate-600" />}
-            <div className="flex flex-col">
-              <span className="text-[10px] font-black text-white uppercase tracking-tight">
-                {revealed ? 'CI/CD · Jenkins Lab' : 'Encrypted'}
-              </span>
-              <span className="text-[8px] font-black uppercase tracking-widest text-slate-500 flex items-center gap-1">
-                <Lock className="w-2.5 h-2.5" /> Locked
-              </span>
-            </div>
-          </div>
+function BuildingCatalogModal({onClose}:{onClose:()=>void}) {
+  const begin=useGame((s)=>s.beginPlacingBuilding);
+  const selectBuilding=useGame((s)=>s.select);
+  const buildings=useGame((s)=>s.buildings);
+  const bp=useGame((s)=>s.buildPower);
+  const missionGitClaimed=useGame((s)=>s.missionGitClaimed);
+  const chapterProgress=useGame((s)=>s.chapterProgress);
+  const hq=headquartersLevel(buildings);
+  const [feedback,setFeedback]=React.useState('');
+  const handleBuild=(type:BuildingId)=>{
+    const existing=buildings.find((item)=>item.type===type);
+    if(existing){selectBuilding(existing.id);onClose();return;}
+    const message=begin(type);
+    if(message){setFeedback(message);return;}
+    onClose();
+  };
+  const definitions=Object.entries(BUILDING_CATALOG) as [BuildingId,BuildingDefinition][];
+  return <div className="learning-overlay" role="presentation"><section className="learning-dialog building-catalog-dialog" role="dialog" aria-modal="true" aria-labelledby="catalog-title">
+    <header className="learning-heading"><div><span className="dock-kicker">VILLAGE CONSTRUCTION</span><h2 id="catalog-title">Building catalogue</h2><p>Select a structure to place it. Locked selections explain the exact prerequisite.</p></div><button className="modal-close" onClick={onClose} aria-label="Close catalogue"><X size={19}/></button></header>
+    <div className="catalog-grid">{definitions.map(([buildingType,definition])=>{
+      const building=buildings.find((item)=>item.type===buildingType);
+      const lockedReason=hq<definition.headquartersLevel?`Requires Town Hall ${definition.headquartersLevel}`:buildingType==='pipeline_workshop'&&!missionGitClaimed?'Requires claimed First Sprint reward':buildingType==='docker_yard'&&!chapterProgress.cicd.rewardClaimed?'Requires completed and claimed CI/CD chapter':buildingType!=='git_base'&&!buildings.some((item)=>item.type==='git_base'&&item.status==='active')?'Requires active Git Base':bp<definition.buildPowerCost?`Need ${definition.buildPowerCost} BuildPower`:null;
+      return <article className={cn('catalog-building',lockedReason&&!building&&'catalog-locked')} key={buildingType}>
+        <div className="catalog-building-icon">{definition.chapter==='git'?<GitBranch size={18}/>:definition.chapter==='docker'?<Box size={18}/>:<Workflow size={18}/>}</div>
+        <div className="catalog-building-copy"><h3>{definition.name}</h3><p>{definition.purpose}</p><small>{definition.buildPowerCost} BP · {definition.constructionMs/1000}s{definition.produces?` · +${definition.productionPerSecond}/s ${definition.produces}`:''}{definition.capacityBonus?` · +${definition.capacityBonus} capacity`:''}</small>
+          {building&&<small className="building-state">{building.status==='active'?'Online':'Construction in progress'}</small>}
+          {lockedReason&&!building&&<small className="prerequisite-text"><Lock size={11}/>{lockedReason}</small>}
         </div>
-      </div>
-    </div>
-  );
+        <button className="catalog-action" onClick={()=>handleBuild(buildingType)}>{building?'Inspect':lockedReason?'Why locked?':'Place'}</button>
+      </article>;
+    })}</div>
+    {feedback&&<div className="build-feedback" role="status">{feedback}</div>}
+  </section></div>;
 }
 
-function FocusButton() {
-  const requestFocus = useGame((s) => s.requestFocus);
-  return (
-    <button
-      onClick={requestFocus}
-      className="absolute top-20 right-4 z-20 pointer-events-auto w-11 h-11 sky-glass sky-neon-border rounded-xl flex items-center justify-center text-sky-electric hover:bg-sky-glow/30 active:scale-95 transition-all"
-      title="Focus Main Repository"
-    >
-      <Crosshair className="w-5 h-5" />
-    </button>
-  );
+function BuildingInspector({onOpenLearning,onOpenEconomy,onShowRoadmap}:{onOpenLearning:OpenLearning;onOpenEconomy:()=>void;onShowRoadmap:()=>void}) {
+  const selectedId=useGame((s)=>s.selectedId);
+  const buildings=useGame((s)=>s.buildings);
+  const clearSelection=useGame((s)=>s.select);
+  const upgrade=useGame((s)=>s.upgradeHeadquarters);
+  const upgradeBuilding=useGame((s)=>s.upgradeBuilding);
+  const chapterProgress=useGame((s)=>s.chapterProgress);
+  const missionGitClaimed=useGame((s)=>s.missionGitClaimed);
+  const missionCicdClaimed=useGame((s)=>s.missionCicdClaimed);
+  const [feedback,setFeedback]=React.useState('');
+  const building=buildings.find((item)=>item.id===selectedId);
+  if(!building)return null;
+  const hq=building.type==='townhall';
+  const definition:BuildingDefinition|null=hq?null:BUILDING_CATALOG[building.type as BuildingId];
+  const nextChapter:ChapterId=building.level===1?'git':building.level===2?'cicd':'docker';
+  const upgradeCost=hq&&building.level<=2?CHAPTERS[nextChapter]?.headquartersUpgrade:undefined;
+  const chapterStatus=upgradeCost?chapterRequirements({buildings,chapterProgress,missionGitClaimed,missionCicdClaimed},nextChapter):[];
+  const goldRate=buildings.filter((b)=>b.type==='gold_mine'&&b.status==='active').reduce((total,item)=>total+item.level,0);
+  const elixirRate=buildings.filter((b)=>b.type==='elixir_collector'&&b.status==='active').reduce((total,item)=>total+item.level,0);
+  const buildingUpgradeCost=building.level<BUILDING_UPGRADE_RULES.maxLevel?{buildPower:BUILDING_UPGRADE_RULES.buildPowerPerLevel*building.level,gold:BUILDING_UPGRADE_RULES.goldPerLevel*building.level}:null;
+  return <aside className="inspector-card">
+    <div className="inspector-heading"><div><small>BUILDING INSPECTION</small><strong>{hq?'Main Repository · Headquarters':definition?.name}</strong></div><button onClick={()=>clearSelection(null)} aria-label="Close building inspection"><X size={15}/></button></div>
+    <p>{hq?'Permanent village headquarters and chapter progression authority.':definition?.purpose}</p>
+    <div className="inspector-status">{hq?`Headquarters level ${building.level}`:building.status==='constructing'?'Under construction':`Online · Level ${building.level}`}</div>
+    {!hq&&definition?.produces&&<small className="inspector-stat">Produces +{(definition.productionPerSecond??0)*building.level}/second at this level. Current village rate: +{definition.produces==='gold'?goldRate:elixirRate}/second.</small>}
+    {!hq&&definition?.capacityBonus&&<small className="inspector-stat">Adds {definition.capacityBonus*building.level} resource capacity at this level.</small>}
+    {!hq&&(building.type==='crop_farm'||building.type==='processing_workshop')&&<button className="secondary-action inspector-action" onClick={onOpenEconomy}>Open farm, workshop &amp; orders</button>}
+    {!hq&&buildingUpgradeCost&&<>
+      <small className="inspector-stat">Next level improves this buildingâ€™s production, storage, crop growth, or processing speed.</small>
+      <button className="secondary-action inspector-action" onClick={()=>setFeedback(upgradeBuilding(building.id)??`Upgraded ${definition?.name} to level ${building.level+1}.`)}>Upgrade Â· {buildingUpgradeCost.buildPower} BP Â· {buildingUpgradeCost.gold} Gold</button>
+    </>}
+    {!hq&&!buildingUpgradeCost&&<small className="inspector-stat">Maximum building level reached.</small>}
+    {!hq&&building.type==='git_base'&&<button className="secondary-action inspector-action" onClick={()=>onOpenLearning('lesson','git')}>Open Git chapter</button>}
+    {!hq&&building.type==='pipeline_workshop'&&headquartersLevel(buildings)>=2&&<button className="secondary-action inspector-action" onClick={()=>onOpenLearning('lesson','cicd')}>Open CI/CD chapter</button>}
+    {!hq&&building.type==='docker_yard'&&headquartersLevel(buildings)>=3&&<button className="secondary-action inspector-action" onClick={()=>onOpenLearning('lesson','docker')}>Open Docker chapter</button>}
+    {hq&&upgradeCost&&<>
+      <div className="upgrade-cost">Next level: {upgradeCost.buildPower} BP · {upgradeCost.gold} Gold · {upgradeCost.elixir} Elixir · {upgradeCost.xp} XP</div>
+      {chapterStatus.length>0&&<small className="mission-locked">{chapterStatus[0]}</small>}
+      {feedback&&<small className="build-feedback" role="status">{feedback}</small>}
+      <button className="secondary-action inspector-action" onClick={async()=>{const message=await upgrade();setFeedback(message??'Headquarters upgraded. New chapter content is available.');}}>Upgrade headquarters</button>
+    </>}
+    {hq&&!upgradeCost&&<small className="inspector-stat">The next curriculum stage is a preview and is not playable yet.</small>}
+    <button type="button" className="roadmap-button" onClick={onShowRoadmap}>Open DevOps roadmap</button>
+  </aside>;
 }
 
-export function GameUI() {
-  return (
-    <div className="absolute inset-0 z-10 pointer-events-none">
-      <ResourceBar />
-      <TechPanel />
-      <FocusButton />
-      <GuidePanel />
-      <MissionPanel />
-    </div>
-  );
+interface GameUIProps { overlay: GameOverlay; onOverlayChange: (next: GameOverlay) => void }
+
+export function GameUI({overlay,onOverlayChange}:GameUIProps) {
+  const chapterProgress=useGame((s)=>s.chapterProgress);
+  const buildings=useGame((s)=>s.buildings);
+  const selectedId=useGame((s)=>s.selectedId);
+  const hq=headquartersLevel(buildings);
+  const [rightPanel,setRightPanel]=React.useState<'roadmap'|'inspection'>('roadmap');
+  React.useEffect(()=>{setRightPanel(selectedId?'inspection':'roadmap');},[selectedId]);
+  const activeChapter:ChapterId=hq>=3?'docker':hq>=2?'cicd':'git';
+  const closeOverlay=React.useCallback(()=>onOverlayChange(null),[onOverlayChange]);
+  const openLearning:OpenLearning=React.useCallback((tab,chapter=activeChapter)=>onOverlayChange({type:'learning',tab,chapter}),[activeChapter,onOverlayChange]);
+  const openBuildings=React.useCallback(()=>onOverlayChange({type:'buildings'}),[onOverlayChange]);
+  const openExpedition=React.useCallback(()=>onOverlayChange({type:'expedition'}),[onOverlayChange]);
+  const openEconomy=React.useCallback(()=>onOverlayChange({type:'economy'}),[onOverlayChange]);
+  return <div className="village-ui"><ResourceBar/>
+    <div className="left-rail"><div className="season-badge"><span>✦</span><b>SEASON 01</b><small>GREENFIELD</small></div><div className="world-note"><Trees size={15}/> Meadow biome</div><div className="world-note"><Zap size={14}/> {chapterProgress[activeChapter].lessonCompleted?'Lesson learned':`Chapter ${CHAPTERS[activeChapter].headquartersLevel} active`}</div></div>
+    <div className="right-rail">{rightPanel==='inspection'&&selectedId?<BuildingInspector onOpenLearning={openLearning} onOpenEconomy={openEconomy} onShowRoadmap={()=>setRightPanel('roadmap')}/>:<TechPanel onOpenLearning={openLearning} onShowInspection={()=>setRightPanel('inspection')}/>}<FocusButton/></div>
+    <div className="bottom-ui"><MentorSystem overlay={overlay} onOverlayChange={onOverlayChange} onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenEconomy={openEconomy} onOpenExpedition={openExpedition}/><BuildMenu onOpenBuildings={openBuildings} onOpenLearning={openLearning} onOpenEconomy={openEconomy}/><MissionPanel onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenExpedition={openExpedition}/></div>
+    <div className="terrain-caption">OUTPOST 01 <span>•</span> {CHAPTERS[activeChapter].title.toUpperCase()}</div>
+    {overlay?.type==='learning'&&<LearningModal initialTab={overlay.tab} initialChapter={overlay.chapter} onClose={closeOverlay}/>}
+    {overlay?.type==='buildings'&&<BuildingCatalogModal onClose={closeOverlay}/>}
+    {overlay?.type==='expedition'&&<ExpeditionModal onClose={closeOverlay} onOpenBuildings={openBuildings}/>}
+    {overlay?.type==='economy'&&<EconomyModal onClose={closeOverlay} onOpenBuildings={openBuildings}/>}
+  </div>;
 }
