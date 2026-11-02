@@ -305,7 +305,7 @@ test('daily missions track real village actions, grant rewards once, and reset a
     buildings: [...initial.buildings, farm, construction],
     farmPlots: Array.from({ length: FARM_RULES.plotCount }, () => ({ cropId: 'wheat' as const, plantedAt: now - CROPS.wheat.growthMs, readyAt: now })),
     dailyMissionDay: utcDayKey(now),
-    dailyMissionProgress: { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0, run_container: 0 },
+    dailyMissionProgress: { ...initial.dailyMissionProgress, harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0, run_container: 0 },
     dailyMissionClaimed: [],
     lastProductionAt: now,
   });
@@ -328,7 +328,7 @@ test('daily missions track real village actions, grant rewards once, and reset a
 
   useGame.getState().tick(nextDay);
   assert.equal(useGame.getState().dailyMissionDay, utcDayKey(nextDay));
-  assert.deepEqual(useGame.getState().dailyMissionProgress, { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0, run_container: 0 });
+  assert.deepEqual(useGame.getState().dailyMissionProgress, { ...initial.dailyMissionProgress, harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0, run_container: 0 });
   assert.deepEqual(useGame.getState().dailyMissionClaimed, []);
 });
 
@@ -346,7 +346,7 @@ test('repository fork simulation requires its timer, awards once, and advances t
     chapterProgress: { ...initial.chapterProgress, git: { ...initial.chapterProgress.git, completed: true, rewardClaimed: true } },
     data: 25,
     dailyMissionDay: utcDayKey(now),
-    dailyMissionProgress: { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0, run_container: 0 },
+    dailyMissionProgress: { ...initial.dailyMissionProgress, harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0, run_container: 0 },
     activeRepositoryFork: null,
     forkedRepositories: [],
     lastProductionAt: now,
@@ -384,7 +384,7 @@ test('Docker Yard builds a training image, runs it once per instance, and stops 
     containerImages: [],
     runningContainers: [],
     dailyMissionDay: utcDayKey(now),
-    dailyMissionProgress: { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0, run_container: 0 },
+    dailyMissionProgress: { ...initial.dailyMissionProgress, harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0, run_container: 0 },
   });
   assert.match(useGame.getState().startContainerImageBuild('web_service', now), /No Docker daemon was contacted/);
   assert.equal(useGame.getState().buildPower, 70);

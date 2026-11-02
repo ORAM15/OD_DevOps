@@ -3,7 +3,7 @@ export type ResourceId = 'gold' | 'elixir' | 'data' | 'containers';
 export type CropId = 'wheat' | 'berries' | 'herbs';
 export type ProcessedGoodId = 'flour' | 'jam' | 'tonic';
 export type OrderId = 'wheat_dispatch' | 'berry_basket' | 'flour_delivery' | 'jam_delivery' | 'tonic_delivery';
-export type DailyMissionId = 'harvest_crops' | 'fulfill_order' | 'finish_construction' | 'upgrade_building' | 'fork_repository' | 'run_container';
+export type DailyMissionId = 'harvest_crops' | 'fulfill_order' | 'finish_construction' | 'upgrade_building' | 'fork_repository' | 'run_container' | 'complete_expedition' | 'infiltration_drill';
 export type RepositoryId = 'web_starter' | 'pipeline_patterns' | 'container_blueprints';
 export type ContainerImageId = 'web_service' | 'api_service';
 
@@ -30,6 +30,8 @@ export const DAILY_MISSIONS = {
   upgrade_building: { title: 'Upgrade a structure', description: 'Complete one building upgrade in your village.', target: 1, reward: { buildPower: 100, gold: 0, xp: 20 } },
   fork_repository: { title: 'Fork a repository', description: 'Complete a simulated repository fork operation.', target: 1, reward: { buildPower: 80, gold: 0, xp: 15 } },
   run_container: { title: 'Run a container', description: 'Start one built training container image.', target: 1, reward: { buildPower: 90, gold: 0, xp: 15 } },
+  complete_expedition: { title: 'Complete an expedition', description: 'Resolve one simulated Scout expedition.', target: 1, reward: { buildPower: 70, gold: 0, xp: 15 } },
+  infiltration_drill: { title: 'Run a sandbox drill', description: 'Complete one authorized fictional pipeline security drill.', target: 1, reward: { buildPower: 80, gold: 0, xp: 20 } },
 } satisfies Record<DailyMissionId, { title: string; description: string; target: number; reward: { buildPower: number; gold: number; xp: number } }>;
 
 export const PLAYER_LEVEL_XP_THRESHOLDS = [0, 250, 600, 1_100, 1_800] as const;

@@ -96,6 +96,13 @@
 .expedition-deploy { width: 100%; min-height: 42px; display: flex; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: 9px; background: #668f60; color: white; font-size: 12px; font-weight: 1000; cursor: pointer; }
 .expedition-deploy:hover:not(:disabled) { background: #547f50; }
 .expedition-deploy:disabled { opacity: .55; cursor: not-allowed; }
+.infiltration-targets, .infiltration-strategies { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; margin: 10px 0; }
+.infiltration-choice, .strategy-choice { min-width: 0; display: grid; gap: 5px; padding: 9px; border: 1px solid #e5dfcc; border-radius: 9px; background: #fff; color: #687354; text-align: left; cursor: pointer; }
+.infiltration-choice b, .strategy-choice b { font-size: 9px; line-height: 1.3; }
+.infiltration-choice small, .strategy-choice small { color: #99947f; font-size: 8px; line-height: 1.4; }
+.infiltration-choice.selected, .strategy-choice.selected { border-color: #8faf70; background: #eef5e7; box-shadow: inset 0 0 0 1px #8faf70; }
+.infiltration-deploy { background: #5e8293; }
+.infiltration-deploy:hover:not(:disabled) { background: #496f80; }
 .expedition-result { display: grid; gap: 3px; margin-top: 11px; padding: 10px 12px; border-radius: 9px; font-size: 11px; }
 .expedition-result strong { font-size: 12px; }
 .expedition-result.won { background: #edf5e5; color: #60834f; }
@@ -169,6 +176,7 @@
   .lesson-detail-grid { grid-template-columns: 1fr; }
   .expedition-dialog { max-height: calc(100dvh - 16px); padding: 13px; }
   .expedition-section { padding: 11px; }
+  .infiltration-targets, .infiltration-strategies { grid-template-columns: 1fr; }
   .mentor-dialogue { left: 8px; bottom: 206px; width: calc(100vw - 16px); max-height: min(40dvh, 340px); padding: 10px; }
   .mentor-dialogue .mentor-portrait { width: 54px; height: 54px; }
 }

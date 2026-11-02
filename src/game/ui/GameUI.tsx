@@ -1,14 +1,14 @@
 import React from 'react';
 import { useGame, chapterAccessRequirement, chapterRequirements, headquartersLevel, type BuilderAiPriority, type QuizResult } from '@/src/game/state/slice';
 import { BASE_STORAGE_CAPACITY, BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CONTAINER_IMAGES, CROPS, DAILY_MISSIONS, FARM_RULES, PLAYER_LEVEL_XP_THRESHOLDS, PROCESSING_RECIPES, REPOSITORY_NETWORK, VILLAGE_ORDERS, playerLevelForXp, type BuildingDefinition, type BuildingId, type ChapterId, type ContainerImageId, type CropId, type DailyMissionId, type OrderId, type ProcessedGoodId, type RepositoryId } from '@/src/game/content/definitions';
-import { ArrowRight, ArrowUpCircle, BookOpen, Bot, Box, CheckCircle2, Coins, Cpu, Crosshair, Database, Droplets, Gift, GitBranch, GraduationCap, Hammer, Layers, Lock, Rotate3D, Settings2, Swords, Timer, Trees, Users, Workflow, X, Zap } from 'lucide-react';
+import { ArrowRight, ArrowUpCircle, BookOpen, Bot, Box, CheckCircle2, Coins, Cpu, Crosshair, Database, Droplets, Gift, GitBranch, GraduationCap, Hammer, Layers, Lock, Rotate3D, Settings2, Shield, Swords, Timer, Trees, Users, Workflow, X, Zap } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 import { MentorSystem, MentorTeachingNote } from '@/src/game/ui/Mentor';
 import { OrchestrationModal } from '@/src/game/ui/OrchestrationModal';
 import { ClanDemoModal } from '@/src/game/ui/ClanDemoModal';
 import type { GameOverlay, LearningTab, OpenLearning } from '@/src/game/ui/overlay';
 import { EXPEDITION_RULES, SCOUT } from '@/src/game/content/definitions';
-import { evaluateExpedition, utcDayKey } from '@/src/game/state/activities';
+import { evaluateExpedition, INFILTRATION_STRATEGIES, INFILTRATION_TARGETS, utcDayKey, type InfiltrationStrategyId, type InfiltrationTargetId } from '@/src/game/state/activities';
 import { REPOSITORY_FORK_DURATION_MS, snapshotRepositoryFork } from '@/src/game/state/repositoryFork';
 import { CONTAINER_IMAGE_BUILD_MS, snapshotContainerImageBuild } from '@/src/game/state/dockerLifecycle';
 import { devopsResourceCapacities } from '@/src/game/state/devopsResources';
@@ -143,10 +143,14 @@ function ExpeditionModal({onClose,onOpenBuildings}:{onClose:()=>void;onOpenBuild
   const attemptDay=useGame((s)=>s.expeditionDay);
   const lastAt=useGame((s)=>s.lastExpeditionAt);
   const lastResult=useGame((s)=>s.lastExpeditionResult);
+  const infiltrationTrophies=useGame((s)=>s.infiltrationTrophies);
   const pending=useGame((s)=>s.actionPending);
   const train=useGame((s)=>s.trainScout);
   const run=useGame((s)=>s.runExpedition);
+  const runInfiltration=useGame((s)=>s.runInfiltration);
   const [deployed,setDeployed]=React.useState(1);
+  const [targetId,setTargetId]=React.useState<InfiltrationTargetId>('build_lane');
+  const [strategyId,setStrategyId]=React.useState<InfiltrationStrategyId>('patch_validation');
   const [now,setNow]=React.useState(()=>Date.now());
   const [feedback,setFeedback]=React.useState('');
   React.useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),1000);return()=>window.clearInterval(timer);},[]);
@@ -159,6 +163,7 @@ function ExpeditionModal({onClose,onOpenBuildings}:{onClose:()=>void;onOpenBuild
   const trainingStatus=!guild?'Build the Automation Guild to unlock Scout training.':guild.status==='constructing'?'Finish Automation Guild construction first.':trainingRemaining>0?`Training completes in ${Math.ceil(trainingRemaining/1000)} seconds.`:scouts>=SCOUT.capacity?`Army capacity reached (${SCOUT.capacity}). Deploy a Scout before training more.`:elixir<SCOUT.trainingCostElixir?`Need ${SCOUT.trainingCostElixir} Elixir to train a Scout.`:'One Scout takes 12 seconds and costs 30 Elixir.';
   const handleTrain=async()=>{const message=await train();setFeedback(message??'Scout training started. The unit will join your saved army when its timer finishes.');};
   const handleDeploy=async()=>{const result=await run(deployed);if(result.status==='blocked'){setFeedback(result.message);return;}const summary=result.summary;setFeedback(summary.outcome==='victory'?`Victory. ${summary.survivors} Scout returned; ${summary.reward.xp} XP, ${summary.reward.buildPower} BuildPower, and ${summary.reward.gold} Gold were added.`:`The camp held. Your Scouts lost the engagement; no victory reward was granted. Retrain and try a stronger deployment.`);};
+  const handleInfiltration=async()=>{const result=await runInfiltration(targetId,strategyId,deployed);if(result.status==='blocked'){setFeedback(result.message);return;}const summary=result.summary;if(summary.activity!=='infiltration'){setFeedback('The saved operation result was not an infiltration drill.');return;}setFeedback(summary.outcome==='victory'?`Sandbox drill succeeded against ${summary.targetName}. +${summary.trophiesEarned} trophies, ${summary.reward.xp} XP, ${summary.reward.buildPower} BuildPower, and ${summary.reward.gold} Gold.`:`The sandbox defenses held at ${summary.targetName}. No rewards or trophies were earned; the result is saved for review.`);};
   return <div className="learning-overlay expedition-overlay" role="presentation" onMouseDown={(event)=>{if(event.target===event.currentTarget)onClose();}}>
     <section className="learning-dialog expedition-dialog" role="dialog" aria-modal="true" aria-labelledby="expedition-title">
       <header className="learning-heading"><div><span className="dock-kicker">SINGLE-PLAYER TRAINING GROUND</span><h2 id="expedition-title">Train &amp; deploy Scouts</h2><p>{EXPEDITION_RULES.description}</p></div><button type="button" className="modal-close" onClick={onClose} aria-label="Close training and expedition panel"><X size={19}/></button></header>
@@ -176,7 +181,16 @@ function ExpeditionModal({onClose,onOpenBuildings}:{onClose:()=>void;onOpenBuild
           {gate.ready===false&&<small className="expedition-hint" role="status">{gate.message}</small>}
           <small className="expedition-hint">Victory reward: {EXPEDITION_RULES.reward.xp} XP, {EXPEDITION_RULES.reward.buildPower} BuildPower, and up to {EXPEDITION_RULES.reward.gold} Gold. Eight attempts per UTC day; 30-second recovery between attempts.</small>
         </section>
-        {lastResult&&<div className={cn('expedition-result',lastResult.outcome==='victory'?'won':'lost')} role="status"><strong>Last result: {lastResult.outcome==='victory'?'Victory':'Defeat'}</strong><span>Deployed {lastResult.deployed} · strength {lastResult.strength}/{lastResult.threat} · {lastResult.survivors} returned</span></div>}
+        <section className="expedition-section infiltration-section"><div className="expedition-section-heading"><div><small>AUTHORIZED SANDBOX EXERCISE</small><h3>Pipeline infiltration drill</h3></div><span className="expedition-count"><Shield size={14}/>{infiltrationTrophies} trophies</span></div>
+          <p>This fictional, single-player drill runs only against fixed game targets. Select a target and a defensive review strategy; no network, real pipeline, or outside system is contacted.</p>
+          <div className="infiltration-targets" role="group" aria-label="Choose a fictional sandbox target">{(Object.keys(INFILTRATION_TARGETS) as InfiltrationTargetId[]).map((id)=>{const target=INFILTRATION_TARGETS[id];return <button type="button" key={id} className={cn('infiltration-choice',targetId===id&&'selected')} aria-pressed={targetId===id} onClick={()=>{setTargetId(id);setFeedback('');}}><b>{target.name}</b><small>Defense {target.defense} · +{target.trophies} trophies on success</small></button>;})}</div>
+          <div className="infiltration-strategies" role="group" aria-label="Choose a defensive review strategy">{(Object.keys(INFILTRATION_STRATEGIES) as InfiltrationStrategyId[]).map((id)=>{const strategy=INFILTRATION_STRATEGIES[id];const recommended=INFILTRATION_TARGETS[targetId].recommendedStrategy===id;return <button type="button" key={id} className={cn('strategy-choice',strategyId===id&&'selected')} aria-pressed={strategyId===id} onClick={()=>{setStrategyId(id);setFeedback('');}}><b>{strategy.name}{recommended?' · matches target':''}</b><small>{strategy.description}{recommended?' Matching review adds 3 strength.':' No scenario bonus.'}</small></button>;})}</div>
+          <div className="deployment-choice" role="group" aria-label="Choose Scouts for the sandbox drill">{[1,2,3].map((count)=><button type="button" key={count} className={cn('deployment-option',deployed===count&&'selected')} disabled={count>scouts} onClick={()=>{setDeployed(count);setFeedback('');}}>{count} Scout{count===1?'':'s'}<small>Strength {count*SCOUT.strength}</small></button>)}</div>
+          <small className="expedition-hint">Strength is {SCOUT.strength} per deployed Scout, plus 3 for a matching review. Results are deterministic. The drill shares the expedition's 30-second recovery and eight-attempt UTC limit.</small>
+          <button type="button" className="expedition-deploy infiltration-deploy" disabled={pending||!gate.ready} onClick={()=>{void handleInfiltration();}}><Shield size={16}/>{pending?'Resolving…':'Run authorized sandbox drill'}</button>
+          {gate.ready===false&&<small className="expedition-hint" role="status">{gate.message}</small>}
+        </section>
+        {lastResult&&<div className={cn('expedition-result',lastResult.outcome==='victory'?'won':'lost')} role="status"><strong>Last result: {lastResult.activity==='infiltration'?'Sandbox drill':'Expedition'} · {lastResult.outcome==='victory'?'Victory':'Defeat'}</strong><span>{lastResult.activity==='infiltration'?`${lastResult.targetName} · ${lastResult.strategyId.replaceAll('_',' ')} · ${lastResult.trophiesEarned} trophies earned · `:''}Deployed {lastResult.deployed} · strength {lastResult.strength}/{lastResult.threat} · {lastResult.survivors} returned</span></div>}
         {feedback&&<div className="learning-feedback" role="status">{feedback}</div>}
       </>}
     </section>

@@ -22,9 +22,9 @@ service cloud.firestore {
           && (!building.keys().hasAny(['builderQueuedAt']) || building.builderQueuedAt == null || building.builderQueuedAt is number);
       }
 
-      function validGameSave(data) {
+      function validPrivateSave(data) {
         return data.keys().hasOnly([
-            'schemaVersion', 'buildPower', 'gold', 'elixir', 'data', 'containers',
+            'schemaVersion', 'buildPower', 'gold', 'elixir', 'data', 'containers', 'infiltrationTrophies',
             'clanDemoJoined', 'clanDemoRoster', 'clanDemoOfficers', 'clanDemoInvites',
             'clanDemoContributions', 'clanDemoReputation', 'clanDemoActivityLog',
             'lastProductionAt', 'xp', 'buildings',
@@ -37,62 +37,38 @@ service cloud.firestore {
             'builderAiPriority', 'builderActivityLog', 'activeRepositoryFork', 'forkedRepositories',
             'activeContainerImageBuild', 'containerImages', 'runningContainers', 'containerActivityLog'
           ])
-          && data.schemaVersion == 8
+          && data.schemaVersion == 9
           && data.buildPower is number && data.buildPower >= 0 && data.buildPower <= 1000000000
           && data.gold is number && data.gold >= 0 && data.gold <= 1000000000
           && data.elixir is number && data.elixir >= 0 && data.elixir <= 1000000000
           && data.data is number && data.data >= 0 && data.data <= 1000000000
           && data.containers is int && data.containers >= 0 && data.containers <= 1000000
-          && data.clanDemoJoined is bool
-          && data.clanDemoRoster is list && data.clanDemoRoster.size() <= 4
-          && data.clanDemoRoster.hasOnly(['branch_guide', 'release_coach', 'patch_helper', 'quality_bot'])
-          && data.clanDemoOfficers is list && data.clanDemoOfficers.size() <= 4
-          && data.clanDemoOfficers.hasOnly(['branch_guide', 'release_coach', 'patch_helper', 'quality_bot'])
-          && data.clanDemoRoster.hasAll(data.clanDemoOfficers)
-          && data.clanDemoInvites is map
-          && data.clanDemoInvites.keys().hasOnly(['branch_guide', 'release_coach', 'patch_helper', 'quality_bot'])
-          && (!data.clanDemoInvites.keys().hasAny(['branch_guide']) || data.clanDemoInvites.branch_guide in ['pending', 'accepted', 'declined'])
-          && (!data.clanDemoInvites.keys().hasAny(['release_coach']) || data.clanDemoInvites.release_coach in ['pending', 'accepted', 'declined'])
-          && (!data.clanDemoInvites.keys().hasAny(['patch_helper']) || data.clanDemoInvites.patch_helper in ['pending', 'accepted', 'declined'])
-          && (!data.clanDemoInvites.keys().hasAny(['quality_bot']) || data.clanDemoInvites.quality_bot in ['pending', 'accepted', 'declined'])
-          && data.clanDemoContributions is map
-          && data.clanDemoContributions.keys().hasOnly(['buildPower', 'data', 'containers'])
-          && data.clanDemoContributions.keys().hasAll(['buildPower', 'data', 'containers'])
-          && data.clanDemoContributions.buildPower is int && data.clanDemoContributions.buildPower >= 0 && data.clanDemoContributions.buildPower <= 1000000000
-          && data.clanDemoContributions.data is int && data.clanDemoContributions.data >= 0 && data.clanDemoContributions.data <= 1000000000
-          && data.clanDemoContributions.containers is int && data.clanDemoContributions.containers >= 0 && data.clanDemoContributions.containers <= 1000000000
-          && data.clanDemoReputation is int && data.clanDemoReputation >= 0 && data.clanDemoReputation <= 1000000000
-          && data.clanDemoActivityLog is list && data.clanDemoActivityLog.size() <= 12
+          && data.infiltrationTrophies is int && data.infiltrationTrophies >= 0 && data.infiltrationTrophies <= 1000000000
           && data.xp is number && data.xp >= 0 && data.xp <= 1000000000
-          && data.buildings is list && data.buildings.size() <= 16
-          && data.buildings.size() >= 1
-          && data.buildings[0].type == 'townhall'
-          && validBuilding(data.buildings[0])
+          && data.buildings is list && data.buildings.size() >= 1 && data.buildings.size() <= 16
+          && data.buildings[0].type == 'townhall' && validBuilding(data.buildings[0])
           && data.farmPlots is list && data.farmPlots.size() == 3
           && data.chapterProgress is map
-          && data.cropSeeds is map && data.cropInventory is map
-          && data.processedInventory is map && data.ordersFulfilled is map
-          && (!data.keys().hasAny(['dailyMissionDay', 'dailyMissionProgress', 'dailyMissionClaimed'])
-            || (data.keys().hasAll(['dailyMissionDay', 'dailyMissionProgress', 'dailyMissionClaimed'])
-              && data.dailyMissionDay is string
-              && data.dailyMissionDay.matches('^\\d{4}-\\d{2}-\\d{2}$')
-              && data.dailyMissionProgress is map
-              && data.dailyMissionProgress.keys().hasOnly(['harvest_crops', 'fulfill_order', 'finish_construction', 'upgrade_building', 'fork_repository', 'run_container'])
-              && data.dailyMissionProgress.keys().hasAll(['harvest_crops', 'fulfill_order', 'finish_construction', 'upgrade_building', 'fork_repository', 'run_container'])
-              && data.dailyMissionProgress.harvest_crops is int && data.dailyMissionProgress.harvest_crops >= 0 && data.dailyMissionProgress.harvest_crops <= 3
-              && data.dailyMissionProgress.fulfill_order is int && data.dailyMissionProgress.fulfill_order >= 0 && data.dailyMissionProgress.fulfill_order <= 1
-              && data.dailyMissionProgress.finish_construction is int && data.dailyMissionProgress.finish_construction >= 0 && data.dailyMissionProgress.finish_construction <= 1
-              && data.dailyMissionProgress.upgrade_building is int && data.dailyMissionProgress.upgrade_building >= 0 && data.dailyMissionProgress.upgrade_building <= 1
-              && data.dailyMissionProgress.fork_repository is int && data.dailyMissionProgress.fork_repository >= 0 && data.dailyMissionProgress.fork_repository <= 1
-              && data.dailyMissionProgress.run_container is int && data.dailyMissionProgress.run_container >= 0 && data.dailyMissionProgress.run_container <= 1
-              && data.dailyMissionClaimed is list && data.dailyMissionClaimed.size() <= 6
-              && data.dailyMissionClaimed.hasOnly(['harvest_crops', 'fulfill_order', 'finish_construction', 'upgrade_building', 'fork_repository', 'run_container'])))
-          && (!data.keys().hasAny(['builderCount', 'builderAiEnabled', 'builderAiPriority', 'builderActivityLog'])
-            || (data.keys().hasAll(['builderCount', 'builderAiEnabled', 'builderAiPriority', 'builderActivityLog'])
-              && data.builderCount is int && data.builderCount >= 1 && data.builderCount <= 5
-              && data.builderAiEnabled is bool
-              && data.builderAiPriority in ['resource', 'level', 'balanced']
-              && data.builderActivityLog is list && data.builderActivityLog.size() <= 12));
+          && data.dailyMissionProgress is map
+          && data.dailyMissionProgress.complete_expedition is int
+          && data.dailyMissionProgress.complete_expedition >= 0 && data.dailyMissionProgress.complete_expedition <= 1
+          && data.dailyMissionProgress.infiltration_drill is int
+          && data.dailyMissionProgress.infiltration_drill >= 0 && data.dailyMissionProgress.infiltration_drill <= 1
+          && (data.lastExpeditionResult == null || (data.lastExpeditionResult is map
+            && data.lastExpeditionResult.activity in ['expedition', 'infiltration']
+            && data.lastExpeditionResult.outcome in ['victory', 'defeat']
+            && data.lastExpeditionResult.deployed is int && data.lastExpeditionResult.deployed >= 1 && data.lastExpeditionResult.deployed <= 3
+            && data.lastExpeditionResult.survivors is int && data.lastExpeditionResult.survivors >= 0 && data.lastExpeditionResult.survivors <= 3
+            && data.lastExpeditionResult.completedAt is number && data.lastExpeditionResult.completedAt >= 0
+            && data.lastExpeditionResult.reward is map
+            && data.lastExpeditionResult.reward.xp is int && data.lastExpeditionResult.reward.xp >= 0 && data.lastExpeditionResult.reward.xp <= 1000000
+            && data.lastExpeditionResult.reward.buildPower is int && data.lastExpeditionResult.reward.buildPower >= 0 && data.lastExpeditionResult.reward.buildPower <= 1000000
+            && data.lastExpeditionResult.reward.gold is int && data.lastExpeditionResult.reward.gold >= 0 && data.lastExpeditionResult.reward.gold <= 1000000
+            && (data.lastExpeditionResult.activity == 'expedition'
+              || (data.lastExpeditionResult.targetId in ['build_lane', 'release_gate', 'artifact_vault']
+                && data.lastExpeditionResult.strategyId in ['patch_validation', 'access_review', 'artifact_integrity']
+                && data.lastExpeditionResult.defense is int && data.lastExpeditionResult.defense >= 1 && data.lastExpeditionResult.defense <= 100
+                && data.lastExpeditionResult.trophiesEarned is int && data.lastExpeditionResult.trophiesEarned >= 0 && data.lastExpeditionResult.trophiesEarned <= 3))));
       }
 
       function validRepositorySave(data) {
@@ -123,7 +99,7 @@ service cloud.firestore {
 
       allow get: if isOwner();
       allow list: if false;
-      allow create, update: if isOwner() && validGameSave(request.resource.data)
+      allow create, update: if isOwner() && validPrivateSave(request.resource.data)
         && validRepositorySave(request.resource.data) && validContainerSave(request.resource.data);
       allow delete: if false;
     }

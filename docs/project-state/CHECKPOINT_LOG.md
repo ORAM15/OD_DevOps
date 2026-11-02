@@ -8,5 +8,5 @@
 ## CR-2026-11-02: Game Expansion
 - **Status:** In progress
 - **Scope record:** `docs/change-requests/CR-2026-11-02-game-expansion.md`
-- **Current checkpoint:** Expanded-world and schema-8 clan migration, security/configuration, deterministic pipeline simulation, six daily missions, timed Builder Management/AI, Data-priced repository forks, Docker Yard container credits, local ID Hunters NPC demo, and runtime hardening
-- **Acceptance still required:** final fresh install/build record, browser walkthrough, small-screen inspection, Firestore emulator, Docker daemon build, and Jenkins-agent execution
+- **Current checkpoint:** Expanded-world and schema-9 operation migration, saved-coordinate Town Hall placement, state-driven building/crop/Git/pipeline/Docker visuals, safe Scout infiltration drills, eight daily missions, timed Builder Management/AI, Data-priced repository forks, Docker Yard container credits, local ID Hunters NPC demo, and runtime hardening. `npm ci`, lint, 44 game tests, build, audit, and two Firestore emulator tests pass.
+- **Acceptance still required:** desktop/mobile browser walkthrough, Docker daemon build, and Jenkins-agent execution

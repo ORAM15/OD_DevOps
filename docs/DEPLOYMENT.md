@@ -12,7 +12,13 @@ The image has not been built in the current environment because the Docker Deskt
 
 ## Firebase
 
-Configure the Firebase web app and Firestore database identifiers in `firebase-applet-config.json`. Enable Google sign-in in Firebase Authentication. Deploy `firestore.rules` with Firebase CLI after selecting the intended Firebase project. Verify rules against an emulator before enabling cloud saves for a shared deployment. The repository does not include Firebase Admin credentials or a configured emulator project.
+Configure the Firebase web app and Firestore database identifiers in `firebase-applet-config.json`. Enable Google sign-in in Firebase Authentication. Deploy `firestore.rules` with Firebase CLI after selecting the intended Firebase project. Before enabling cloud saves for a shared deployment, run the checked-in emulator suite:
+
+```sh
+npx --yes firebase-tools@15.34.2 emulators:exec --config firebase.json --project demo-clashing-devtools --only firestore "npm run test:firestore"
+```
+
+`firebase.json` binds the local Firestore emulator to `127.0.0.1:8085`. The emulator project ID is demo-only. No production Firebase project or Firebase Admin credentials are configured in this repository.
 
 ## Jenkins
 

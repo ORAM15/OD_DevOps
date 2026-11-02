@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { ArrowRight, BookOpen, Hammer, X } from 'lucide-react';
 import { BUILDING_CATALOG, CHAPTERS, PLAYER_LEVEL_XP_THRESHOLDS, playerLevelForXp, type BuildingId, type ChapterId } from '@/src/game/content/definitions';
 import { CICD_MISSION_REWARD, GIT_MISSION_REWARD, chapterAccessRequirement, headquartersLevel, useGame, type QuizResult, type SliceBuilding } from '@/src/game/state/slice';
-import type { ExpeditionSummary } from '@/src/game/state/activities';
+import type { LastOperationSummary } from '@/src/game/state/activities';
 import type { GameOverlay, LearningTab, OpenLearning } from '@/src/game/ui/overlay';
 
 type MentorIntent =
@@ -44,7 +44,7 @@ type StateEvent =
   | { id: string; kind: 'sprint-started' }
   | { id: string; kind: 'building-complete'; building: SliceBuilding }
   | { id: string; kind: 'scout-trained' }
-  | { id: string; kind: 'expedition'; result: ExpeditionSummary }
+  | { id: string; kind: 'expedition'; result: LastOperationSummary }
   | { id: string; kind: 'lesson-complete'; chapter: ChapterId }
   | { id: string; kind: 'challenge-complete'; chapter: ChapterId }
   | { id: string; kind: 'quiz-pass'; chapter: ChapterId; result: QuizResult }
@@ -342,6 +342,16 @@ function eventMoment(event: StateEvent, state: GameSnapshot): MentorMoment {
   };
   if (event.kind === 'expedition') {
     const won = event.result.outcome === 'victory';
+    if (event.result.activity === 'infiltration') {
+      return {
+        id: event.id,
+        title: won ? 'Sandbox drill complete' : 'Sandbox defenses held',
+        message: won
+          ? `The controlled ${event.result.targetName} drill reached strength ${event.result.strength} against defense ${event.result.defense}. ${event.result.survivors} Scout returned. The saved result awarded ${event.result.trophiesEarned} trophies, ${event.result.reward.xp} XP, ${event.result.reward.buildPower} BuildPower, and ${event.result.reward.gold} Gold. Review the defensive check that matched the target.`
+          : `The controlled ${event.result.targetName} drill had strength ${event.result.strength} against defense ${event.result.defense}. The sandbox defenses held, no reward was granted, and the attempt is saved. Review the target's defensive requirements before the next drill.`,
+        primary: { label: 'Review training results', intent: { kind: 'open-expedition' } },
+      };
+    }
     return {
       id: event.id,
       title: won ? 'Expedition won' : 'Expedition lost',

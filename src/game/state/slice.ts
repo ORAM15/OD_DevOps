@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { doc, getDoc, increment, runTransaction, setDoc } from 'firebase/firestore';
 import { BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CONTAINER_IMAGES, CROPS, DAILY_MISSIONS, EXPEDITION_RULES, FARM_RULES, INITIAL_ELIXIR, INITIAL_GOLD, PROCESSING_RECIPES, PRODUCTION_SAVE_INTERVAL_MS, REPOSITORY_NETWORK, SCOUT, VILLAGE_ORDERS, type BuildingId, type ChapterId, type ContainerImageId, type CropId, type DailyMissionId, type OrderId, type ProcessedGoodId, type RepositoryId } from '@/src/game/content/definitions';
-import { calculateProduction, evaluateExpedition, settleExpedition, utcDayKey, type ExpeditionSummary } from '@/src/game/state/activities';
+import { calculateProduction, evaluateExpedition, settleExpedition, settleInfiltration, INFILTRATION_TARGETS, INFILTRATION_STRATEGIES, utcDayKey, type InfiltrationStrategyId, type InfiltrationTargetId, type LastOperationSummary } from '@/src/game/state/activities';
 import { REPOSITORY_FORK_DURATION_MS, type ActiveRepositoryFork } from '@/src/game/state/repositoryFork';
 import { CONTAINER_IMAGE_BUILD_MS, type ActiveContainerImageBuild } from '@/src/game/state/dockerLifecycle';
 import { devopsResourceCapacities } from '@/src/game/state/devopsResources';
@@ -86,7 +86,7 @@ export const CICD_MISSION_REWARD = 300;
 export const INITIAL_BUILDPOWER = 500;
 export const STARTING_BUILDER_COUNT = 2;
 export const GIT_COST = BUILDING_CATALOG.git_base.buildPowerCost;
-export const SAVE_SCHEMA_VERSION = 8;
+export const SAVE_SCHEMA_VERSION = 9;
 const LOCAL_SAVE_KEY = 'clashing-devtools-village-v1';
 const initRequests = new Map<string, Promise<void>>();
 const persistQueues = new Map<string, Promise<void>>();
@@ -102,7 +102,7 @@ function initialChapterProgress(): Record<ChapterId, ChapterProgress> {
 }
 
 function emptyDailyMissionProgress(): Record<DailyMissionId, number> {
-  return { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0, run_container: 0 };
+  return { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0, run_container: 0, complete_expedition: 0, infiltration_drill: 0 };
 }
 
 type DailyMissionState = Pick<PersistShape, 'dailyMissionDay' | 'dailyMissionProgress' | 'dailyMissionClaimed'>;
@@ -207,7 +207,8 @@ export interface PersistShape {
   expeditionAttemptsToday: number;
   expeditionDay: string;
   lastExpeditionAt: number;
-  lastExpeditionResult: ExpeditionSummary | null;
+  lastExpeditionResult: LastOperationSummary | null;
+  infiltrationTrophies: number;
   cropSeeds: Record<CropId, number>;
   cropInventory: Record<CropId, number>;
   processedInventory: Record<ProcessedGoodId, number>;
@@ -281,6 +282,7 @@ interface SliceState extends PersistShape {
   collectProductionNow: () => void;
   trainScout: () => Promise<string | null>;
   runExpedition: (deployed: number) => Promise<ExpeditionActionResult>;
+  runInfiltration: (targetId: InfiltrationTargetId, strategyId: InfiltrationStrategyId, deployed: number) => Promise<ExpeditionActionResult>;
   plantCrop: (plotIndex: number, cropId: CropId, now?: number) => string | null;
   harvestCrop: (plotIndex: number, now?: number) => string | null;
   startProcessing: (recipeId: ProcessedGoodId, now?: number) => string | null;
@@ -297,7 +299,7 @@ interface SliceState extends PersistShape {
 }
 
 export type ExpeditionActionResult =
-  | { status: 'victory' | 'defeat'; summary: ExpeditionSummary }
+  | { status: 'victory' | 'defeat'; summary: LastOperationSummary }
   | { status: 'blocked'; message: string };
 
 function makeInitial(now = Date.now()): PersistShape {
@@ -343,6 +345,7 @@ function makeInitial(now = Date.now()): PersistShape {
     expeditionDay: '',
     lastExpeditionAt: 0,
     lastExpeditionResult: null,
+    infiltrationTrophies: 0,
     cropSeeds: { wheat: FARM_RULES.starterSeedsPerCrop, berries: FARM_RULES.starterSeedsPerCrop, herbs: FARM_RULES.starterSeedsPerCrop },
     cropInventory: { wheat: 0, berries: 0, herbs: 0 },
     processedInventory: { flour: 0, jam: 0, tonic: 0 },
@@ -398,6 +401,7 @@ function serialize(s: SliceState): PersistShape {
     expeditionDay: s.expeditionDay,
     lastExpeditionAt: s.lastExpeditionAt,
     lastExpeditionResult: s.lastExpeditionResult,
+    infiltrationTrophies: s.infiltrationTrophies,
     cropSeeds: s.cropSeeds,
     cropInventory: s.cropInventory,
     processedInventory: s.processedInventory,
@@ -560,21 +564,41 @@ export function normalizeSave(value: Partial<PersistShape> | undefined, fallback
   const processingJob: ProcessingJob | null = savedJob && typeof recipeId === 'string' && recipeId in PROCESSING_RECIPES && Number.isFinite(savedJob.startedAt) && Number.isFinite(savedJob.readyAt) && savedJob.readyAt! >= savedJob.startedAt!
     ? { recipeId, startedAt: Math.max(0, savedJob.startedAt!), readyAt: Math.max(0, savedJob.readyAt!) }
     : null;
-  const savedResult = source.lastExpeditionResult;
-  const lastExpeditionResult = savedResult && (savedResult.outcome === 'victory' || savedResult.outcome === 'defeat')
-    ? {
-        outcome: savedResult.outcome,
-        deployed: Math.min(SCOUT.capacity, Math.floor(numberOr(savedResult.deployed, 0))),
-        survivors: Math.min(SCOUT.capacity, Math.floor(numberOr(savedResult.survivors, 0))),
-        strength: numberOr(savedResult.strength, 0),
-        threat: numberOr(savedResult.threat, 0),
-        completedAt: numberOr(savedResult.completedAt, 0),
-        reward: {
-          xp: numberOr(savedResult.reward?.xp, 0),
-          buildPower: numberOr(savedResult.reward?.buildPower, 0),
-          gold: numberOr(savedResult.reward?.gold, 0),
-        },
-      } as ExpeditionSummary
+  const savedResult = source.lastExpeditionResult as unknown as (Record<string, unknown> & { reward?: Record<string, unknown> }) | null | undefined;
+  const lastExpeditionResult: LastOperationSummary | null = savedResult
+    && (savedResult.outcome === 'victory' || savedResult.outcome === 'defeat')
+    ? (() => {
+        const common = {
+          outcome: savedResult.outcome as 'victory' | 'defeat',
+          deployed: Math.min(SCOUT.capacity, Math.floor(numberOr(savedResult.deployed, 0))),
+          survivors: Math.min(SCOUT.capacity, Math.floor(numberOr(savedResult.survivors, 0))),
+          strength: numberOr(savedResult.strength, 0),
+          threat: numberOr(savedResult.threat, 0),
+          completedAt: numberOr(savedResult.completedAt, 0),
+          reward: {
+            xp: numberOr(savedResult.reward?.xp, 0),
+            buildPower: numberOr(savedResult.reward?.buildPower, 0),
+            gold: numberOr(savedResult.reward?.gold, 0),
+          },
+        };
+        const targetId = savedResult.targetId;
+        const strategyId = savedResult.strategyId;
+        if (savedResult.activity === 'infiltration'
+          && typeof targetId === 'string' && Object.prototype.hasOwnProperty.call(INFILTRATION_TARGETS, targetId)
+          && typeof strategyId === 'string' && Object.prototype.hasOwnProperty.call(INFILTRATION_STRATEGIES, strategyId)) {
+          const target = INFILTRATION_TARGETS[targetId as InfiltrationTargetId];
+          return {
+            ...common,
+            activity: 'infiltration' as const,
+            targetId: targetId as InfiltrationTargetId,
+            targetName: target.name,
+            strategyId: strategyId as InfiltrationStrategyId,
+            defense: target.defense,
+            trophiesEarned: Math.min(target.trophies, Math.floor(numberOr(savedResult.trophiesEarned, 0))),
+          };
+        }
+        return { ...common, activity: 'expedition' as const };
+      })()
     : null;
   return {
     ...fallback,
@@ -619,6 +643,7 @@ export function normalizeSave(value: Partial<PersistShape> | undefined, fallback
     expeditionDay: typeof source.expeditionDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(source.expeditionDay) ? source.expeditionDay : fallback.expeditionDay,
     lastExpeditionAt: numberOr(source.lastExpeditionAt, fallback.lastExpeditionAt),
     lastExpeditionResult,
+    infiltrationTrophies: Math.min(1_000_000_000, Math.floor(numberOr(source.infiltrationTrophies, fallback.infiltrationTrophies))),
     cropSeeds: normalizeCounts(source.cropSeeds, cropIds, fallback.cropSeeds, FARM_RULES.maxSeedsPerCrop),
     cropInventory: normalizeCounts(source.cropInventory, cropIds, fallback.cropInventory, FARM_RULES.cropCapacity),
     processedInventory: normalizeCounts(source.processedInventory, productIds, fallback.processedInventory, FARM_RULES.productCapacity),
@@ -850,8 +875,9 @@ export const useGame = create<SliceState>((set, get) => ({
         || !data.clanDemoContributions
         || !Number.isFinite(data.clanDemoReputation)
         || !Array.isArray(data.clanDemoActivityLog)
+        || !Number.isFinite(data.infiltrationTrophies)
         || Boolean((data.dailyMissionDay || data.dailyMissionProgress || data.dailyMissionClaimed)
-          && (!data.dailyMissionDay || !data.dailyMissionProgress || typeof data.dailyMissionProgress.run_container !== 'number' || !Array.isArray(data.dailyMissionClaimed)))) {
+          && (!data.dailyMissionDay || !data.dailyMissionProgress || typeof data.dailyMissionProgress.run_container !== 'number' || typeof data.dailyMissionProgress.complete_expedition !== 'number' || typeof data.dailyMissionProgress.infiltration_drill !== 'number' || !Array.isArray(data.dailyMissionClaimed)))) {
         await setDoc(ref, migrated, { merge: true });
       }
       if (generation !== initGeneration) return;
@@ -1502,6 +1528,7 @@ export const useGame = create<SliceState>((set, get) => ({
         set({ actionPending: false });
         return { status: 'blocked', message: settlement.gate.message };
       }
+      const daily = recordDailyMissionEvent(state, 'complete_expedition', 1, now);
       set({
         actionPending: false,
         scouts: settlement.scouts,
@@ -1513,6 +1540,7 @@ export const useGame = create<SliceState>((set, get) => ({
         xp: settlement.xp,
         buildPower: settlement.buildPower,
         gold: settlement.gold,
+        ...daily,
       });
       get().persist();
       return { status: settlement.lastExpeditionResult.outcome, summary: settlement.lastExpeditionResult };
@@ -1531,6 +1559,7 @@ export const useGame = create<SliceState>((set, get) => ({
         const remote = completeExpiredTraining(normalizeSave(snapshot.data() as Partial<PersistShape>), now);
         const settlement = settleExpedition(expeditionInput(remote, now), deployed, now);
         if (settlement.ready === false) return { settled: false as const, message: settlement.gate.message };
+        const daily = recordDailyMissionEvent(remote, 'complete_expedition', 1, now);
         transaction.update(ref, {
           scouts: settlement.scouts,
           scoutTrainingUntil: remote.scoutTrainingUntil,
@@ -1542,8 +1571,9 @@ export const useGame = create<SliceState>((set, get) => ({
           xp: settlement.xp,
           buildPower: settlement.buildPower,
           gold: settlement.gold,
+          ...daily,
         });
-        return { settled: true as const, settlement, scoutTrainingUntil: remote.scoutTrainingUntil };
+        return { settled: true as const, settlement, scoutTrainingUntil: remote.scoutTrainingUntil, daily };
       });
       if (!result.settled) {
         set({ actionPending: false });
@@ -1562,12 +1592,102 @@ export const useGame = create<SliceState>((set, get) => ({
         xp: settlement.xp,
         buildPower: settlement.buildPower,
         gold: settlement.gold,
+        ...result.daily,
       });
       return { status: settlement.lastExpeditionResult.outcome, summary: settlement.lastExpeditionResult };
     } catch (error) {
       console.warn('The expedition result could not be confirmed in the cloud save.', error);
       set({ actionPending: false });
       return { status: 'blocked', message: 'The result could not be confirmed with the cloud save. Reconnect and refresh before another expedition.' };
+    }
+  },
+
+  runInfiltration: async (targetId, strategyId, deployed) => {
+    get().tick();
+    const initial = get();
+    const now = Date.now();
+    if (initial.actionPending || initial.claimPending) return { status: 'blocked', message: 'Wait for the current village action to finish.' };
+    const initialSettlement = settleInfiltration({ ...expeditionInput(initial, now), infiltrationTrophies: initial.infiltrationTrophies }, targetId, strategyId, deployed, now);
+    if (initialSettlement.ready === false) return { status: 'blocked', message: initialSettlement.message };
+    set({ actionPending: true });
+    const applyLocal = (): ExpeditionActionResult => {
+      const state = get();
+      const settlement = settleInfiltration({ ...expeditionInput(state, now), infiltrationTrophies: state.infiltrationTrophies }, targetId, strategyId, deployed, now);
+      if (settlement.ready === false) {
+        set({ actionPending: false });
+        return { status: 'blocked', message: settlement.message };
+      }
+      const daily = recordDailyMissionEvent(state, 'infiltration_drill', 1, now);
+      set({
+        actionPending: false,
+        scouts: settlement.scouts,
+        expeditionDay: settlement.today,
+        expeditionAttemptsToday: settlement.attemptsToday,
+        lastExpeditionAt: settlement.lastExpeditionAt,
+        lastExpeditionResult: settlement.lastExpeditionResult,
+        infiltrationTrophies: settlement.infiltrationTrophies,
+        xp: settlement.xp,
+        buildPower: settlement.buildPower,
+        gold: settlement.gold,
+        ...daily,
+      });
+      get().persist();
+      return { status: settlement.lastExpeditionResult.outcome, summary: settlement.lastExpeditionResult };
+    };
+    if (initial.localMode || !initial.userId) return applyLocal();
+
+    const userId = initial.userId;
+    try {
+      await (persistQueues.get(userId) ?? Promise.resolve()).catch(() => undefined);
+      if (get().localMode || get().userId !== userId) return applyLocal();
+      const { db } = await import('@/src/lib/firebase');
+      const ref = doc(db, 'slice1_players', userId);
+      const result = await runTransaction(db, async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists()) return { settled: false as const, message: 'The village cloud save is missing. Reload it before starting an infiltration drill.' };
+        const remote = completeExpiredTraining(normalizeSave(snapshot.data() as Partial<PersistShape>), now);
+        const settlement = settleInfiltration({ ...expeditionInput(remote, now), infiltrationTrophies: remote.infiltrationTrophies }, targetId, strategyId, deployed, now);
+        if (settlement.ready === false) return { settled: false as const, message: settlement.message };
+        const daily = recordDailyMissionEvent(remote, 'infiltration_drill', 1, now);
+        transaction.update(ref, {
+          scouts: settlement.scouts,
+          scoutTrainingUntil: remote.scoutTrainingUntil,
+          expeditionDay: settlement.today,
+          expeditionAttemptsToday: settlement.attemptsToday,
+          lastExpeditionAt: settlement.lastExpeditionAt,
+          lastExpeditionResult: settlement.lastExpeditionResult,
+          infiltrationTrophies: settlement.infiltrationTrophies,
+          xp: settlement.xp,
+          buildPower: settlement.buildPower,
+          gold: settlement.gold,
+          ...daily,
+        });
+        return { settled: true as const, settlement, scoutTrainingUntil: remote.scoutTrainingUntil, daily };
+      });
+      if (!result.settled) {
+        set({ actionPending: false });
+        return { status: 'blocked', message: result.message };
+      }
+      const settlement = result.settlement;
+      set({
+        actionPending: false,
+        scouts: settlement.scouts,
+        scoutTrainingUntil: result.scoutTrainingUntil,
+        expeditionDay: settlement.today,
+        expeditionAttemptsToday: settlement.attemptsToday,
+        lastExpeditionAt: settlement.lastExpeditionAt,
+        lastExpeditionResult: settlement.lastExpeditionResult,
+        infiltrationTrophies: settlement.infiltrationTrophies,
+        xp: settlement.xp,
+        buildPower: settlement.buildPower,
+        gold: settlement.gold,
+        ...result.daily,
+      });
+      return { status: settlement.lastExpeditionResult.outcome, summary: settlement.lastExpeditionResult };
+    } catch (error) {
+      console.warn('The infiltration drill could not be confirmed in the cloud save.', error);
+      set({ actionPending: false });
+      return { status: 'blocked', message: 'The result could not be confirmed with the cloud save. Reconnect and refresh before another drill.' };
     }
   },
 

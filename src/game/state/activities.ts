@@ -32,7 +32,7 @@ export interface ExpeditionState extends ExpeditionReadiness {
   expeditionCompletions: number;
 }
 
-export interface ExpeditionSummary {
+interface OperationSummaryBase {
   outcome: 'victory' | 'defeat';
   deployed: number;
   survivors: number;
@@ -41,6 +41,47 @@ export interface ExpeditionSummary {
   completedAt: number;
   reward: { xp: number; buildPower: number; gold: number };
 }
+
+export interface ExpeditionSummary extends OperationSummaryBase {
+  activity: 'expedition';
+}
+
+export interface InfiltrationSummary extends OperationSummaryBase {
+  activity: 'infiltration';
+  targetId: InfiltrationTargetId;
+  targetName: string;
+  strategyId: InfiltrationStrategyId;
+  defense: number;
+  trophiesEarned: number;
+}
+
+export type LastOperationSummary = ExpeditionSummary | InfiltrationSummary;
+
+export type InfiltrationTargetId = 'build_lane' | 'release_gate' | 'artifact_vault';
+export type InfiltrationStrategyId = 'patch_validation' | 'access_review' | 'artifact_integrity';
+
+export const INFILTRATION_TARGETS: Record<InfiltrationTargetId, {
+  name: string;
+  defense: number;
+  recommendedStrategy: InfiltrationStrategyId;
+  trophies: number;
+  reward: { xp: number; buildPower: number; gold: number };
+}> = {
+  build_lane: { name: 'Sandbox Build Lane', defense: 6, recommendedStrategy: 'patch_validation', trophies: 1, reward: { xp: 10, buildPower: 20, gold: 30 } },
+  release_gate: { name: 'Staging Release Gate', defense: 10, recommendedStrategy: 'access_review', trophies: 2, reward: { xp: 20, buildPower: 35, gold: 50 } },
+  artifact_vault: { name: 'Artifact Integrity Vault', defense: 13, recommendedStrategy: 'artifact_integrity', trophies: 3, reward: { xp: 35, buildPower: 50, gold: 80 } },
+};
+
+export const INFILTRATION_STRATEGIES: Record<InfiltrationStrategyId, {
+  name: string;
+  description: string;
+}> = {
+  patch_validation: { name: 'Validate the patched runner', description: 'Match the build lane drill with a verified runner patch.' },
+  access_review: { name: 'Review release access', description: 'Match the staging drill with a least-privilege access review.' },
+  artifact_integrity: { name: 'Verify artifact integrity', description: 'Match the artifact drill with an integrity check.' },
+};
+
+const INFILTRATION_STRATEGY_BONUS = 3;
 
 export type ExpeditionGate =
   | { ready: true; today: string; attemptsToday: number }
@@ -76,6 +117,62 @@ export function resolveExpedition(deployed: number) {
   return { won, strength, threat: EXPEDITION_RULES.threat, losses };
 }
 
+export function settleInfiltration(
+  state: ExpeditionState & { infiltrationTrophies: number },
+  targetId: InfiltrationTargetId,
+  strategyId: InfiltrationStrategyId,
+  deployed: number,
+  now: number,
+) {
+  if (!Object.prototype.hasOwnProperty.call(INFILTRATION_TARGETS, targetId)) {
+    return { ready: false as const, message: 'Choose one of the controlled sandbox targets.' };
+  }
+  if (!Object.prototype.hasOwnProperty.call(INFILTRATION_STRATEGIES, strategyId)) {
+    return { ready: false as const, message: 'Choose a supported defensive strategy for the drill.' };
+  }
+
+  const gate = evaluateExpedition(state, deployed, now);
+  if (gate.ready === false) return { ready: false as const, message: gate.message };
+
+  const target = INFILTRATION_TARGETS[targetId];
+  const matchedStrategy = target.recommendedStrategy === strategyId;
+  const strength = deployed * SCOUT.strength + (matchedStrategy ? INFILTRATION_STRATEGY_BONUS : 0);
+  const won = strength >= target.defense;
+  const losses = won ? Math.max(1, Math.ceil(deployed / 2)) : deployed;
+  const reward = won
+    ? { xp: target.reward.xp, buildPower: target.reward.buildPower, gold: Math.min(target.reward.gold, Math.max(0, state.goldCap - state.gold)) }
+    : { xp: 0, buildPower: 0, gold: 0 };
+  const trophiesEarned = won ? target.trophies : 0;
+  const summary: InfiltrationSummary = {
+    activity: 'infiltration',
+    outcome: won ? 'victory' : 'defeat',
+    targetId,
+    targetName: target.name,
+    strategyId,
+    defense: target.defense,
+    trophiesEarned,
+    deployed,
+    survivors: deployed - losses,
+    strength,
+    threat: target.defense,
+    completedAt: now,
+    reward,
+  };
+
+  return {
+    ready: true as const,
+    today: gate.today,
+    attemptsToday: gate.attemptsToday + 1,
+    scouts: Math.max(0, state.scouts - losses),
+    lastExpeditionAt: now,
+    infiltrationTrophies: Math.min(1_000_000_000, state.infiltrationTrophies + trophiesEarned),
+    lastExpeditionResult: summary,
+    xp: state.xp + reward.xp,
+    buildPower: state.buildPower + reward.buildPower,
+    gold: state.gold + reward.gold,
+  };
+}
+
 export function settleExpedition(state: ExpeditionState, deployed: number, now: number) {
   const gate = evaluateExpedition(state, deployed, now);
   if (gate.ready === false) return { ready: false as const, gate };
@@ -88,6 +185,7 @@ export function settleExpedition(state: ExpeditionState, deployed: number, now: 
       }
     : { xp: 0, buildPower: 0, gold: 0 };
   const summary: ExpeditionSummary = {
+    activity: 'expedition',
     outcome: battle.won ? 'victory' : 'defeat',
     deployed,
     survivors: deployed - battle.losses,
