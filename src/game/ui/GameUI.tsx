@@ -576,6 +576,16 @@ export function GameUI({overlay,onOverlayChange}:GameUIProps) {
   React.useEffect(()=>{setRightPanel(selectedId?'inspection':'roadmap');},[selectedId]);
   const activeChapter:ChapterId=hq>=3?'docker':hq>=2?'cicd':'git';
   const closeOverlay=React.useCallback(()=>onOverlayChange(null),[onOverlayChange]);
+  React.useEffect(()=>{
+    if(!overlay)return;
+    const closeOnEscape=(event:KeyboardEvent)=>{if(event.key==='Escape')closeOverlay();};
+    window.addEventListener('keydown',closeOnEscape);
+    return()=>window.removeEventListener('keydown',closeOnEscape);
+  },[overlay,closeOverlay]);
+  const closeOnBackdrop=(event:React.MouseEvent<HTMLDivElement>)=>{
+    const target=event.target;
+    if(target instanceof HTMLElement&&(target.classList.contains('learning-overlay')||target.classList.contains('modal-backdrop')))closeOverlay();
+  };
   const openLearning:OpenLearning=React.useCallback((tab,chapter=activeChapter)=>onOverlayChange({type:'learning',tab,chapter}),[activeChapter,onOverlayChange]);
   const openBuildings=React.useCallback(()=>onOverlayChange({type:'buildings'}),[onOverlayChange]);
   const openExpedition=React.useCallback(()=>onOverlayChange({type:'expedition'}),[onOverlayChange]);
@@ -584,7 +594,7 @@ export function GameUI({overlay,onOverlayChange}:GameUIProps) {
   const openRepositories=React.useCallback(()=>onOverlayChange({type:'repository-network'}),[onOverlayChange]);
   const openDocker=React.useCallback(()=>onOverlayChange({type:'docker-yard'}),[onOverlayChange]);
   const openClan=React.useCallback(()=>onOverlayChange({type:'clan-demo'}),[onOverlayChange]);
-  return <div className="village-ui"><ResourceBar/>
+  return <div className="village-ui" onMouseDown={closeOnBackdrop}><ResourceBar/>
     <div className="left-rail"><div className="season-badge"><span>✦</span><b>SEASON 01</b><small>GREENFIELD</small></div><div className="world-note"><Trees size={15}/> Meadow biome</div><div className="world-note"><Zap size={14}/> {chapterProgress[activeChapter].lessonCompleted?'Lesson learned':`Chapter ${CHAPTERS[activeChapter].headquartersLevel} active`}</div></div>
     <div className="right-rail">{rightPanel==='inspection'&&selectedId?<BuildingInspector onOpenLearning={openLearning} onOpenEconomy={openEconomy} onOpenOrchestration={openOrchestration} onOpenDocker={openDocker} onShowRoadmap={()=>setRightPanel('roadmap')}/>:<TechPanel onOpenLearning={openLearning} onShowInspection={()=>setRightPanel('inspection')}/>}<FocusButton/></div>
     <div className="bottom-ui"><MentorSystem overlay={overlay} onOverlayChange={onOverlayChange} onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenEconomy={openEconomy} onOpenExpedition={openExpedition}/><BuildMenu onOpenBuildings={openBuildings} onOpenLearning={openLearning} onOpenEconomy={openEconomy} onOpenClan={openClan}/><MissionPanel onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenExpedition={openExpedition} onOpenRepositories={openRepositories} onOpenDocker={openDocker} onOpenClan={openClan}/></div>
