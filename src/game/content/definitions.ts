@@ -1,5 +1,5 @@
 export type ChapterId = 'git' | 'cicd' | 'docker';
-export type ResourceId = 'gold' | 'elixir';
+export type ResourceId = 'gold' | 'elixir' | 'data' | 'containers';
 export type CropId = 'wheat' | 'berries' | 'herbs';
 export type ProcessedGoodId = 'flour' | 'jam' | 'tonic';
 export type OrderId = 'wheat_dispatch' | 'berry_basket' | 'flour_delivery' | 'jam_delivery' | 'tonic_delivery';
@@ -8,10 +8,15 @@ export type RepositoryId = 'web_starter' | 'pipeline_patterns' | 'container_blue
 export type ContainerImageId = 'web_service' | 'api_service';
 
 export const REPOSITORY_NETWORK = {
-  web_starter: { name: 'Greenfield Web Starter', focus: 'A small application for learning repositories, branches, commits, and upstream synchronization.', headquartersLevel: 1, reward: { buildPower: 75, xp: 15 } },
-  pipeline_patterns: { name: 'Pipeline Patterns', focus: 'Example build and test workflows for learning continuous integration and delivery.', headquartersLevel: 2, reward: { buildPower: 100, xp: 20 } },
-  container_blueprints: { name: 'Container Blueprints', focus: 'Educational Dockerfile and Compose examples for understanding images and services.', headquartersLevel: 3, reward: { buildPower: 125, xp: 25 } },
-} satisfies Record<RepositoryId, { name: string; focus: string; headquartersLevel: number; reward: { buildPower: number; xp: number } }>;
+  web_starter: { name: 'Greenfield Web Starter', focus: 'A small application for learning repositories, branches, commits, and upstream synchronization.', headquartersLevel: 1, dataCost: 10, reward: { buildPower: 75, data: 20, xp: 15 } },
+  pipeline_patterns: { name: 'Pipeline Patterns', focus: 'Example build and test workflows for learning continuous integration and delivery.', headquartersLevel: 2, dataCost: 15, reward: { buildPower: 100, data: 30, xp: 20 } },
+  container_blueprints: { name: 'Container Blueprints', focus: 'Educational Dockerfile and Compose examples for understanding images and services.', headquartersLevel: 3, dataCost: 20, reward: { buildPower: 125, data: 40, xp: 25 } },
+} satisfies Record<RepositoryId, { name: string; focus: string; headquartersLevel: number; dataCost: number; reward: { buildPower: number; data: number; xp: number } }>;
+
+export const DEVOPS_RESOURCE_CAPACITY = {
+  dataPerGitBaseLevel: 500,
+  containersPerDockerYardLevel: 5,
+} as const;
 
 export const CONTAINER_IMAGES = {
   web_service: { name: 'Greenfield Web', imageTag: 'greenfield-web:1.0', description: 'A static training web service packaged as a simulated container image.', portMapping: '3000:80', environment: 'APP_ENV=training', buildPowerCost: 30, goldCost: 25 },
@@ -209,7 +214,7 @@ export interface ChapterDefinition {
   challengeSteps: ChallengeStep[];
   quiz: QuizQuestion[];
   requiredBuildings: BuildingId[];
-  completionReward: { xp: number; buildPower: number };
+  completionReward: { xp: number; buildPower: number; data?: number };
   headquartersUpgrade?: { buildPower: number; gold: number; elixir: number; xp: number };
 }
 
@@ -248,7 +253,7 @@ export const CHAPTERS: Record<ChapterId, ChapterDefinition> = {
       { id: 'git-q3', prompt: 'What does merging do?', objective: 'Merging integrates reviewed work', answers: [{ id: 'integrate', text: 'Integrates changes from one branch into another' }, { id: 'erase', text: 'Erases the repository history' }, { id: 'snapshot', text: 'Creates a storage server' }], correctAnswerId: 'integrate', explanation: 'A merge combines branch changes while keeping their history available.' },
     ],
     requiredBuildings: ['git_base', 'gold_mine', 'gold_storage', 'elixir_collector', 'elixir_storage'],
-    completionReward: { xp: 100, buildPower: 150 },
+    completionReward: { xp: 100, buildPower: 150, data: 100 },
     headquartersUpgrade: { buildPower: 300, gold: 200, elixir: 150, xp: 250 },
   },
   cicd: {

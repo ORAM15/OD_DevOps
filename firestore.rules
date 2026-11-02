@@ -24,7 +24,7 @@ service cloud.firestore {
 
       function validGameSave(data) {
         return data.keys().hasOnly([
-            'schemaVersion', 'buildPower', 'gold', 'elixir', 'lastProductionAt', 'xp', 'buildings',
+            'schemaVersion', 'buildPower', 'gold', 'elixir', 'data', 'containers', 'lastProductionAt', 'xp', 'buildings',
             'missionGitComplete', 'missionGitClaimed', 'techCiCdRevealed', 'missionCicdComplete',
             'missionCicdClaimed', 'guideStep', 'chapterProgress', 'scouts', 'scoutTrainingUntil',
             'expeditionCompletions', 'expeditionAttemptsToday', 'expeditionDay', 'lastExpeditionAt',
@@ -34,10 +34,12 @@ service cloud.firestore {
             'builderAiPriority', 'builderActivityLog', 'activeRepositoryFork', 'forkedRepositories',
             'activeContainerImageBuild', 'containerImages', 'runningContainers', 'containerActivityLog'
           ])
-          && data.schemaVersion == 6
+          && data.schemaVersion == 7
           && data.buildPower is number && data.buildPower >= 0 && data.buildPower <= 1000000000
           && data.gold is number && data.gold >= 0 && data.gold <= 1000000000
           && data.elixir is number && data.elixir >= 0 && data.elixir <= 1000000000
+          && data.data is number && data.data >= 0 && data.data <= 1000000000
+          && data.containers is int && data.containers >= 0 && data.containers <= 1000000
           && data.xp is number && data.xp >= 0 && data.xp <= 1000000000
           && data.buildings is list && data.buildings.size() <= 16
           && data.buildings.size() >= 1

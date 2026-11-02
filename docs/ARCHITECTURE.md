@@ -12,7 +12,7 @@
 
 ## Save schema and map
 
-The playable grid is 17 by 17 with a world tile size of 4. Save schema 6 migrates earlier saves from the former 12 by 12 grid: non-headquarters buildings with legacy coordinates receive a two-tile offset, and the headquarters is centered at coordinate (8, 8). The resulting schema version prevents a repeated shift. Local migrations are written immediately; authenticated migrations are written to the owner document.
+The playable grid is 17 by 17 with a world tile size of 4. Save schema 7 migrates earlier saves from the former 12 by 12 grid: schema 5 and earlier non-headquarters coordinates receive a two-tile offset, and the headquarters is centered at coordinate (8, 8). Schema 6 already uses expanded coordinates; schema 7 adds Data and Containers balances without shifting those coordinates again. Local migrations are written immediately; authenticated migrations are written to the owner document.
 
 ## Trust boundaries
 

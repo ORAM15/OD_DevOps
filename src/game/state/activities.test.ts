@@ -159,6 +159,14 @@ test('schema migration preserves legacy progress and initializes the optional ac
   assert.equal(oldSave.cropHarvests, 0);
   assert.ok('automation_guild' in BUILDING_CATALOG);
 
+  const gitAt = { ...git, gridX: 10, gridY: 12 };
+  const yardAt = { id: 'yard-schema-six', type: 'docker_yard' as const, gridX: 8, gridY: 4, level: 1, status: 'active' as const, underConstructionUntil: null, constructionDuration: null };
+  const schemaSix = normalizeSave({ schemaVersion: 6, data: 120, containers: 2, buildings: [initial.buildings[0], gitAt, yardAt] }, initial);
+  assert.deepEqual([schemaSix.buildings[1].gridX, schemaSix.buildings[1].gridY], [10, 12], 'schema-6 expanded-world coordinates do not receive the legacy offset twice');
+  assert.equal(schemaSix.data, 120);
+  assert.equal(schemaSix.containers, 2);
+  assert.equal(normalizeSave({ schemaVersion: 6, buildings: [initial.buildings[0]] }, initial).data, 0, 'older saves receive empty DevOps balances');
+
   const migratedAgain = normalizeSave(oldSave, initial);
   assert.deepEqual(migratedAgain.buildings, oldSave.buildings, 'schema version prevents a second coordinate shift');
 
@@ -330,6 +338,9 @@ test('repository fork simulation requires its timer, awards once, and advances t
     userId: null,
     actionPending: false,
     claimPending: false,
+    buildings: [...initial.buildings, { id: 'git-base-repository-test', type: 'git_base' as const, gridX: 8, gridY: 11, level: 1, status: 'active' as const, underConstructionUntil: null, constructionDuration: null }],
+    chapterProgress: { ...initial.chapterProgress, git: { ...initial.chapterProgress.git, completed: true, rewardClaimed: true } },
+    data: 25,
     dailyMissionDay: utcDayKey(now),
     dailyMissionProgress: { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0, run_container: 0 },
     activeRepositoryFork: null,
@@ -338,9 +349,11 @@ test('repository fork simulation requires its timer, awards once, and advances t
   });
   assert.match(useGame.getState().startRepositoryFork('web_starter', now), /No GitHub request was made/);
   assert.equal(await useGame.getState().completeRepositoryFork('web_starter', now + REPOSITORY_FORK_DURATION_MS - 1), false);
+  assert.equal(useGame.getState().data, 15, 'the fork reserves its Data cost when the operation starts');
   const before = { buildPower: useGame.getState().buildPower, xp: useGame.getState().xp };
   assert.equal(await useGame.getState().completeRepositoryFork('web_starter', now + REPOSITORY_FORK_DURATION_MS), true);
   assert.equal(useGame.getState().buildPower, before.buildPower + 75);
+  assert.equal(useGame.getState().data, 35, 'a completed fork grants its configured Data reward');
   assert.equal(useGame.getState().xp, before.xp + 15);
   assert.equal(useGame.getState().dailyMissionProgress.fork_repository, 1);
   assert.deepEqual(useGame.getState().forkedRepositories, ['web_starter']);
@@ -375,10 +388,13 @@ test('Docker Yard builds a training image, runs it once per instance, and stops 
   assert.equal(await useGame.getState().completeContainerImageBuild('web_service', now + CONTAINER_IMAGE_BUILD_MS - 1), false);
   assert.equal(await useGame.getState().completeContainerImageBuild('web_service', now + CONTAINER_IMAGE_BUILD_MS), true);
   assert.deepEqual(useGame.getState().containerImages, ['web_service']);
+  assert.equal(useGame.getState().containers, 1, 'a completed image build grants one deployment credit');
   assert.match(useGame.getState().runContainer('web_service', now + CONTAINER_IMAGE_BUILD_MS), /is running/);
+  assert.equal(useGame.getState().containers, 0, 'running a container spends its deployment credit');
   assert.equal(useGame.getState().dailyMissionProgress.run_container, 1);
   assert.match(useGame.getState().runContainer('web_service', now + CONTAINER_IMAGE_BUILD_MS), /already running/);
   assert.match(useGame.getState().stopContainer('web_service'), /stopped/);
+  assert.match(useGame.getState().runContainer('web_service', now + CONTAINER_IMAGE_BUILD_MS + 1), /No Containers deployment credits/);
   assert.match(useGame.getState().stopContainer('web_service'), /not running/);
 });
 

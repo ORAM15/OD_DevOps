@@ -10,7 +10,7 @@ npm run build
 npm run dev
 ```
 
-The Node test runner covers production caps and offline accrual, building and save rules, farming and orders, progression rewards, daily mission progress/reward idempotency/UTC reset, builder capacity and FIFO queues, deterministic Builder AI priorities and explanations, staged repository fork timing/reward idempotency, Docker image build/run/stop lifecycle, expeditions, and pipeline simulation timing/failure behavior. New map tests cover the 17 by 17 bounds, edge footprints, Town Hall centering, coordinate migration, and one-time migration behavior.
+The Node test runner covers production caps and offline accrual, building and save rules, farming and orders, progression rewards and Data grants, daily mission progress/reward idempotency/UTC reset, builder capacity and FIFO queues, deterministic Builder AI priorities and explanations, staged repository fork timing/Data costs/rewards, Docker image build/run/stop and deployment credits, DevOps resource capacity and migration, expeditions, and pipeline simulation timing/failure behavior. Map tests cover 17 by 17 bounds, edge footprints, Town Hall centering, schema-5 coordinate migration, and preservation of schema-6 expanded coordinates.
 
 ## Browser walkthrough
 

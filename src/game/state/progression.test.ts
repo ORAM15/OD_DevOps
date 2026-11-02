@@ -140,6 +140,7 @@ test('fresh local progression funds optional spending, reaches Docker, farms, tr
     assert.ok(useGame.getState().gold > beforeProduction.gold, 'Gold Mine should fund the HQ requirements');
     assert.ok(useGame.getState().elixir > beforeProduction.elixir, 'Elixir Collector should fund the HQ requirements');
     await finishChapter('git');
+    assert.equal(useGame.getState().data, 100, 'the completed Git chapter funds repository work with Data');
     assert.ok(useGame.getState().xp >= CHAPTERS.git.headquartersUpgrade!.xp);
     assert.equal(await useGame.getState().upgradeHeadquarters(), null);
     assert.equal(headquartersLevel(useGame.getState().buildings), 2);

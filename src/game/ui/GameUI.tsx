@@ -1,7 +1,7 @@
 import React from 'react';
 import { useGame, chapterAccessRequirement, chapterRequirements, headquartersLevel, type BuilderAiPriority, type QuizResult } from '@/src/game/state/slice';
 import { BASE_STORAGE_CAPACITY, BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CONTAINER_IMAGES, CROPS, DAILY_MISSIONS, FARM_RULES, PLAYER_LEVEL_XP_THRESHOLDS, PROCESSING_RECIPES, REPOSITORY_NETWORK, VILLAGE_ORDERS, playerLevelForXp, type BuildingDefinition, type BuildingId, type ChapterId, type ContainerImageId, type CropId, type DailyMissionId, type OrderId, type ProcessedGoodId, type RepositoryId } from '@/src/game/content/definitions';
-import { ArrowRight, ArrowUpCircle, BookOpen, Bot, Box, CheckCircle2, Coins, Cpu, Crosshair, Droplets, Gift, GitBranch, GraduationCap, Hammer, Layers, Lock, Rotate3D, Settings2, Swords, Timer, Trees, Users, Workflow, X, Zap } from 'lucide-react';
+import { ArrowRight, ArrowUpCircle, BookOpen, Bot, Box, CheckCircle2, Coins, Cpu, Crosshair, Database, Droplets, Gift, GitBranch, GraduationCap, Hammer, Layers, Lock, Rotate3D, Settings2, Swords, Timer, Trees, Users, Workflow, X, Zap } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 import { MentorSystem, MentorTeachingNote } from '@/src/game/ui/Mentor';
 import { OrchestrationModal } from '@/src/game/ui/OrchestrationModal';
@@ -10,15 +10,19 @@ import { EXPEDITION_RULES, SCOUT } from '@/src/game/content/definitions';
 import { evaluateExpedition, utcDayKey } from '@/src/game/state/activities';
 import { REPOSITORY_FORK_DURATION_MS, snapshotRepositoryFork } from '@/src/game/state/repositoryFork';
 import { CONTAINER_IMAGE_BUILD_MS, snapshotContainerImageBuild } from '@/src/game/state/dockerLifecycle';
+import { devopsResourceCapacities } from '@/src/game/state/devopsResources';
 
 function ResourceBar() {
   const buildPower = useGame((s) => s.buildPower);
   const gold = useGame((s) => s.gold);
   const elixir = useGame((s) => s.elixir);
+  const data = useGame((s) => s.data);
+  const containers = useGame((s) => s.containers);
   const xp = useGame((s) => s.xp);
   const buildings = useGame((s) => s.buildings);
   const localMode = useGame((s) => s.localMode);
   const hqLevel = headquartersLevel(buildings);
+  const devopsCaps = devopsResourceCapacities(buildings);
   const level = playerLevelForXp(xp);
   const nextXp = PLAYER_LEVEL_XP_THRESHOLDS[level] ?? PLAYER_LEVEL_XP_THRESHOLDS[PLAYER_LEVEL_XP_THRESHOLDS.length - 1];
   const goldCap = BASE_STORAGE_CAPACITY + buildings.filter((b) => b.type === 'gold_storage' && b.status === 'active').reduce((total, building) => total + (BUILDING_CATALOG.gold_storage.capacityBonus ?? 0) * building.level, 0);
@@ -31,6 +35,8 @@ function ResourceBar() {
       <Resource icon={<Cpu/>} title="BuildPower" value={Math.floor(buildPower).toLocaleString()} tint="gold"/>
       <Resource icon={<Coins/>} title="Gold" value={`${Math.floor(gold).toLocaleString()} / ${goldCap.toLocaleString()}`} tint="wood"/>
       <Resource icon={<Droplets/>} title="Elixir" value={`${Math.floor(elixir).toLocaleString()} / ${elixirCap.toLocaleString()}`} tint="mint"/>
+      <Resource icon={<Database/>} title="Data" value={`${Math.floor(data).toLocaleString()} / ${devopsCaps.data.toLocaleString()}`} tint="data"/>
+      <Resource icon={<Box/>} title="Containers" value={`${Math.floor(containers).toLocaleString()} / ${devopsCaps.containers.toLocaleString()}`} tint="containers"/>
     </div>
     <div className="top-level"><div className="level-badge">{hqLevel}</div><div><small>ARCHITECT · LV {level}</small><strong>HQ {hqLevel} · {xp} XP{nextXp > xp ? ` / ${nextXp}` : ''}</strong><span className="xp-track"><i style={{width:`${nextXp > (PLAYER_LEVEL_XP_THRESHOLDS[level - 1] ?? 0) ? Math.min(100,((xp - (PLAYER_LEVEL_XP_THRESHOLDS[level - 1] ?? 0)) / (nextXp - (PLAYER_LEVEL_XP_THRESHOLDS[level - 1] ?? 0))) * 100) : 100}%`}}/></span></div></div>
   </header>;
@@ -176,6 +182,8 @@ function ExpeditionModal({onClose,onOpenBuildings}:{onClose:()=>void;onOpenBuild
 
 function RepositoryNetworkModal({onClose}:{onClose:()=>void}) {
   const buildings=useGame((s)=>s.buildings);
+  const data=useGame((s)=>s.data);
+  const chapterProgress=useGame((s)=>s.chapterProgress);
   const activeFork=useGame((s)=>s.activeRepositoryFork);
   const forkedRepositories=useGame((s)=>s.forkedRepositories);
   const claimPending=useGame((s)=>s.claimPending);
@@ -192,13 +200,16 @@ function RepositoryNetworkModal({onClose}:{onClose:()=>void}) {
   },[activeFork?.repositoryId,activeFork?.startedAt]);
   const current=REPOSITORY_NETWORK[selected];
   const currentUnlocked=hq>=current.headquartersLevel;
+  const gitRewardClaimed=chapterProgress.git.rewardClaimed;
+  const dataCap=devopsResourceCapacities(buildings,now).data;
+  const canPayData=data>=current.dataCost;
   const simulation=activeFork?snapshotRepositoryFork(activeFork,now):null;
   const progress=simulation?Math.min(100,simulation.elapsedMs/REPOSITORY_FORK_DURATION_MS*100):0;
   const handleStart=()=>setFeedback(startFork(selected));
   const handleComplete=async()=>{
     if(!activeFork)return;
     const definition=REPOSITORY_NETWORK[activeFork.repositoryId];
-    if(await completeFork(activeFork.repositoryId,Date.now())) setFeedback(`Simulated fork complete. +${definition.reward.buildPower} BuildPower and +${definition.reward.xp} XP.`);
+    if(await completeFork(activeFork.repositoryId,Date.now())) setFeedback(`Simulated fork complete. +${definition.reward.buildPower} BuildPower, up to +${definition.reward.data} Data, and +${definition.reward.xp} XP.`);
     else setFeedback('The fork is not ready to complete or its cloud save could not be confirmed.');
   };
   return <div className="modal-backdrop repository-backdrop" onMouseDown={(event)=>{if(event.target===event.currentTarget)onClose();}}>
@@ -214,10 +225,10 @@ function RepositoryNetworkModal({onClose}:{onClose:()=>void}) {
             <span className="repository-choice-icon"><GitBranch size={15}/></span><span><b>{repository.name}</b><small>{locked?`Requires Town Hall ${repository.headquartersLevel}`:complete?'Fork saved in this village':`Town Hall ${repository.headquartersLevel} repository`}</small></span><strong>{complete?'DONE':locked?'LOCKED':'OPEN'}</strong>
           </button>;
         })}</div>
-        <article className="repository-detail"><small>EDUCATIONAL DEMO</small><h3>{current.name}</h3><p>{current.focus}</p><div className="repository-benefit">Completion reward · {current.reward.buildPower} BuildPower · {current.reward.xp} XP</div>
+        <article className="repository-detail"><small>EDUCATIONAL DEMO</small><h3>{current.name}</h3><p>{current.focus}</p><div className="repository-benefit">Cost · {current.dataCost} Data<br/>Completion reward · {current.reward.buildPower} BuildPower · up to {current.reward.data} Data · {current.reward.xp} XP</div><small className="resource-balance-note">Git Base Data storage · {Math.floor(data)} / {dataCap}{!gitRewardClaimed?' · Complete Git Fundamentals to earn Data':''}</small>
           {forkedRepositories.includes(selected)&&!activeFork&&<div className="repository-complete-note"><CheckCircle2 size={14}/> This one-time fork reward has already been collected.</div>}
           {activeFork&&<div className="repository-operation"><div className="repository-operation-heading"><b>ACTIVE FORK · {REPOSITORY_NETWORK[activeFork.repositoryId].name}</b><span>{simulation?.ready?'READY':`${Math.floor(progress)}%`}</span></div><div className="daily-mission-track"><i style={{width:`${progress}%`}}/></div><div className="repository-terminal"><small>SIMULATED TERMINAL OUTPUT</small>{simulation?.stages.filter((stage)=>stage.terminal).map((stage)=><code key={stage.id}>{stage.terminal}</code>)}</div>{simulation?.ready&&<button type="button" className="primary-action" disabled={claimPending} onClick={()=>void handleComplete()}>Complete simulated fork</button>}</div>}
-          {!activeFork&&!forkedRepositories.includes(selected)&&<button type="button" className="primary-action" disabled={!currentUnlocked||claimPending} onClick={handleStart}>{currentUnlocked?'Start simulated fork':`Unlock at Town Hall ${current.headquartersLevel}`}</button>}
+          {!activeFork&&!forkedRepositories.includes(selected)&&<button type="button" className="primary-action" disabled={!gitRewardClaimed||!currentUnlocked||!canPayData||claimPending} onClick={handleStart}>{!gitRewardClaimed?'Complete Git Fundamentals first':!currentUnlocked?`Unlock at Town Hall ${current.headquartersLevel}`:canPayData?'Start simulated fork':`Need ${current.dataCost} Data to fork`}</button>}
           {feedback&&<small className="repository-feedback" role="status">{feedback}</small>}
         </article>
       </div>
@@ -231,6 +242,7 @@ function DockerYardModal({onClose}:{onClose:()=>void}) {
   const activeBuild=useGame((s)=>s.activeContainerImageBuild);
   const containerImages=useGame((s)=>s.containerImages);
   const runningContainers=useGame((s)=>s.runningContainers);
+  const containers=useGame((s)=>s.containers);
   const activityLog=useGame((s)=>s.containerActivityLog);
   const claimPending=useGame((s)=>s.claimPending);
   const startBuild=useGame((s)=>s.startContainerImageBuild);
@@ -240,6 +252,7 @@ function DockerYardModal({onClose}:{onClose:()=>void}) {
   const yardOnline=buildings.some((building)=>building.type==='docker_yard'&&building.status==='active');
   const [now,setNow]=React.useState(()=>Date.now());
   const [feedback,setFeedback]=React.useState('');
+  const containerCap=devopsResourceCapacities(buildings,now).containers;
   React.useEffect(()=>{
     if(!activeBuild)return;
     const timer=window.setInterval(()=>setNow(Date.now()),250);
@@ -248,13 +261,14 @@ function DockerYardModal({onClose}:{onClose:()=>void}) {
   const buildSnapshot=activeBuild?snapshotContainerImageBuild(activeBuild,now):null;
   const buildProgress=buildSnapshot?Math.min(100,buildSnapshot.elapsedMs/CONTAINER_IMAGE_BUILD_MS*100):0;
   const handleCompleteBuild=async(imageId:ContainerImageId)=>{
-    if(await completeBuild(imageId,Date.now()))setFeedback(`Built ${CONTAINER_IMAGES[imageId].imageTag} in the game simulation.`);
+    if(await completeBuild(imageId,Date.now()))setFeedback(`Built ${CONTAINER_IMAGES[imageId].imageTag} in the game simulation and received 1 container deployment credit.`);
     else setFeedback('The simulated image build is not ready or its cloud save could not be confirmed.');
   };
   return <div className="modal-backdrop repository-backdrop" onMouseDown={(event)=>{if(event.target===event.currentTarget)onClose();}}>
     <section className="repository-dialog docker-dialog" role="dialog" aria-modal="true" aria-labelledby="docker-yard-title">
       <header className="learning-heading"><div><span className="dock-kicker">DOCKER YARD · TRAINING MODE</span><h2 id="docker-yard-title">Images &amp; containers</h2><p>Build a training image, then run or stop its simulated container.</p></div><button type="button" className="modal-close" onClick={onClose} aria-label="Close Docker Yard"><X size={19}/></button></header>
       <div className="repository-simulation-note"><Box size={14}/> Game simulation only. No Docker daemon, image registry, or host container is accessed.</div>
+      <div className="repository-benefit">Container deployment credits · {containers} / {containerCap}<br/>A completed image build grants 1 credit; starting a container spends 1. Stopping it does not refund the credit.</div>
       {!yardOnline&&<div className="repository-feedback">The Docker Yard must be active before you can build or run a training image.</div>}
       <div className="container-image-grid">{(Object.keys(CONTAINER_IMAGES) as ContainerImageId[]).map((id)=>{
         const image=CONTAINER_IMAGES[id];
@@ -267,7 +281,7 @@ function DockerYardModal({onClose}:{onClose:()=>void}) {
           <div className="container-specs"><span>Port · {image.portMapping}</span><span>Environment · {image.environment}</span></div>
           {!built&&!buildingThis&&<button type="button" className="primary-action" disabled={!yardOnline||Boolean(activeBuild)||claimPending} onClick={()=>setFeedback(startBuild(id))}>Build image · {image.buildPowerCost} BP · {image.goldCost} Gold</button>}
           {buildingThis&&buildSnapshot&&<div className="container-build-progress"><div><b>{buildSnapshot.ready?'Image build ready':`Building image · ${Math.floor(buildProgress)}%`}</b><span>{buildSnapshot.ready?'Ready':buildSnapshot.activeStage}</span></div><div className="daily-mission-track"><i style={{width:`${buildProgress}%`}}/></div><div className="repository-terminal">{buildSnapshot.stages.filter((stage)=>stage.terminal).map((stage)=><code key={stage.id}>{stage.terminal}</code>)}</div>{buildSnapshot.ready&&<button type="button" className="primary-action" disabled={claimPending} onClick={()=>void handleCompleteBuild(id)}>Complete image build</button>}</div>}
-          {built&&<button type="button" className={running?'secondary-action':'primary-action'} disabled={!yardOnline||claimPending} onClick={()=>setFeedback(running?stopContainer(id):runContainer(id))}>{running?'Stop container':'Run container'}</button>}
+          {built&&<button type="button" className={running?'secondary-action':'primary-action'} disabled={!yardOnline||claimPending||(!running&&containers<1)} onClick={()=>setFeedback(running?stopContainer(id):runContainer(id))}>{running?'Stop container':containers>0?'Run container':'No deployment credit'}</button>}
         </article>;
       })}</div>
       <div className="repository-terminal docker-activity"><small>RECENT SIMULATED ACTIVITY</small>{activityLog.length?activityLog.slice(-5).reverse().map((entry,index)=><code key={`${entry}-${index}`}>SIMULATION: {entry}</code>):<code>SIMULATION: No image or container actions recorded yet.</code>}</div>

@@ -208,7 +208,7 @@ export function currentMoment(state: GameSnapshot, welcomeKey?: string): MentorM
   };
   if (!progress.rewardClaimed) return {
     id: `next:reward:${chapter}`, title: `${definition.title} objectives are complete`,
-    message: `Claim the chapter reward to receive ${definition.completionReward.buildPower} BuildPower and ${definition.completionReward.xp} XP. The state store validates every objective and awards it once.`,
+    message: `Claim the chapter reward to receive ${definition.completionReward.buildPower} BuildPower${definition.completionReward.data ? ` and ${definition.completionReward.data} Data` : ''} and ${definition.completionReward.xp} XP. The state store validates every objective and awards it once.`,
     required: true, primary: { label: 'Claim chapter reward', intent: { kind: 'claim-chapter', chapter } },
   };
   if (chapter !== 'docker') {
@@ -378,7 +378,7 @@ function eventMoment(event: StateEvent, state: GameSnapshot): MentorMoment {
     const definition = CHAPTERS[event.chapter];
     const reward = definition.completionReward;
     const next = currentMoment(state);
-    return { id: event.id, title: `${definition.title} complete`, message: `You completed the chapter objectives: ${definition.objectives.join(' ')} The validated reward added ${reward.buildPower} BuildPower and ${reward.xp} XP. ${next.message}`, required: true, primary: next.primary };
+    return { id: event.id, title: `${definition.title} complete`, message: `You completed the chapter objectives: ${definition.objectives.join(' ')} The validated reward added ${reward.buildPower} BuildPower${reward.data ? ` and ${reward.data} Data` : ''} and ${reward.xp} XP. ${next.message}`, required: true, primary: next.primary };
   }
 
   const level = event.level;

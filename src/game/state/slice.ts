@@ -4,6 +4,7 @@ import { BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CONTAINER_IMAGES, C
 import { calculateProduction, evaluateExpedition, settleExpedition, utcDayKey, type ExpeditionSummary } from '@/src/game/state/activities';
 import { REPOSITORY_FORK_DURATION_MS, type ActiveRepositoryFork } from '@/src/game/state/repositoryFork';
 import { CONTAINER_IMAGE_BUILD_MS, type ActiveContainerImageBuild } from '@/src/game/state/dockerLifecycle';
+import { devopsResourceCapacities } from '@/src/game/state/devopsResources';
 
 // ---- Vertical Slice #1 domain --------------------------------------------
 // Isolated from the legacy UserStats schema: persisted under slice1_players/{uid}.
@@ -84,7 +85,7 @@ export const CICD_MISSION_REWARD = 300;
 export const INITIAL_BUILDPOWER = 500;
 export const STARTING_BUILDER_COUNT = 2;
 export const GIT_COST = BUILDING_CATALOG.git_base.buildPowerCost;
-export const SAVE_SCHEMA_VERSION = 6;
+export const SAVE_SCHEMA_VERSION = 7;
 const LOCAL_SAVE_KEY = 'clashing-devtools-village-v1';
 const initRequests = new Map<string, Promise<void>>();
 const persistQueues = new Map<string, Promise<void>>();
@@ -176,6 +177,8 @@ export interface PersistShape {
   buildPower: number;
   gold: number;
   elixir: number;
+  data: number;
+  containers: number;
   lastProductionAt: number;
   xp: number;
   buildings: SliceBuilding[];
@@ -284,6 +287,8 @@ function makeInitial(now = Date.now()): PersistShape {
     buildPower: INITIAL_BUILDPOWER,
     gold: INITIAL_GOLD,
     elixir: INITIAL_ELIXIR,
+    data: 0,
+    containers: 0,
     lastProductionAt: now,
     xp: 0,
     buildings: [
@@ -341,6 +346,8 @@ function serialize(s: SliceState): PersistShape {
     buildPower: s.buildPower,
     gold: s.gold,
     elixir: s.elixir,
+    data: s.data,
+    containers: s.containers,
     lastProductionAt: s.lastProductionAt,
     xp: s.xp,
     buildings: s.buildings,
@@ -383,7 +390,9 @@ function serialize(s: SliceState): PersistShape {
 
 function migrateLegacyBuildings(value: unknown, schemaVersion: number | undefined, fallback: SliceBuilding[]): SliceBuilding[] {
   const saved = Array.isArray(value) ? value as SliceBuilding[] : fallback;
-  if ((schemaVersion ?? 0) >= SAVE_SCHEMA_VERSION) return saved;
+  // Schema 6 already uses the expanded 17 by 17 coordinates; only schema 5
+  // and earlier saves need the legacy two-tile offset.
+  if ((schemaVersion ?? 0) >= 6) return saved;
   return saved.map((building) => {
     if (!building || !Number.isInteger(building.gridX) || !Number.isInteger(building.gridY)) return building;
     if (building.type === 'townhall') {
@@ -466,6 +475,8 @@ export function normalizeSave(value: Partial<PersistShape> | undefined, fallback
   const repositoryIds = Object.keys(REPOSITORY_NETWORK) as RepositoryId[];
   const containerImageIds = Object.keys(CONTAINER_IMAGES) as ContainerImageId[];
   const today = fallback.dailyMissionDay;
+  const normalizedBuildings = normalizeBuildings(migratedBuildings, fallback.buildings);
+  const resourceCaps = devopsResourceCapacities(normalizedBuildings, fallback.lastProductionAt);
   const savedDailyMissionProgress = normalizeCounts(source.dailyMissionDay === today ? source.dailyMissionProgress : undefined, dailyMissionIds, emptyDailyMissionProgress(), Number.MAX_SAFE_INTEGER);
   const dailyMissionProgress = Object.fromEntries(dailyMissionIds.map((id) => [id, Math.min(DAILY_MISSIONS[id].target, savedDailyMissionProgress[id])])) as Record<DailyMissionId, number>;
   const dailyMissionClaimed = source.dailyMissionDay === today && Array.isArray(source.dailyMissionClaimed)
@@ -525,9 +536,11 @@ export function normalizeSave(value: Partial<PersistShape> | undefined, fallback
     buildPower: numberOr(source.buildPower, fallback.buildPower),
     gold: numberOr(source.gold, fallback.gold),
     elixir: numberOr(source.elixir, fallback.elixir),
+    data: Math.min(resourceCaps.data, Math.floor(numberOr(source.data, fallback.data))),
+    containers: Math.min(resourceCaps.containers, Math.floor(numberOr(source.containers, fallback.containers))),
     lastProductionAt: numberOr(source.lastProductionAt, fallback.lastProductionAt),
     xp: numberOr(source.xp, fallback.xp),
-    buildings: normalizeBuildings(migratedBuildings, fallback.buildings),
+    buildings: normalizedBuildings,
     missionGitComplete: Boolean(source.missionGitComplete ?? fallback.missionGitComplete),
     missionGitClaimed: Boolean(source.missionGitClaimed ?? fallback.missionGitClaimed),
     techCiCdRevealed: Boolean(source.techCiCdRevealed ?? fallback.techCiCdRevealed),
@@ -768,6 +781,8 @@ export const useGame = create<SliceState>((set, get) => ({
         || !Array.isArray(data.runningContainers)
         || !Array.isArray(data.containerActivityLog)
         || data.activeContainerImageBuild === undefined
+        || !Number.isFinite(data.data)
+        || !Number.isFinite(data.containers)
         || Boolean((data.dailyMissionDay || data.dailyMissionProgress || data.dailyMissionClaimed)
           && (!data.dailyMissionDay || !data.dailyMissionProgress || typeof data.dailyMissionProgress.run_container !== 'number' || !Array.isArray(data.dailyMissionClaimed)))) {
         await setDoc(ref, migrated, { merge: true });
@@ -1244,6 +1259,7 @@ export const useGame = create<SliceState>((set, get) => ({
         actionPending: false,
         xp: state.xp + definition.completionReward.xp,
         buildPower: state.buildPower + definition.completionReward.buildPower,
+        data: Math.min(devopsResourceCapacities(state.buildings).data, state.data + (definition.completionReward.data ?? 0)),
         chapterProgress: { ...state.chapterProgress, [chapter]: { ...progress, completed: true, rewardClaimed: true } },
       });
       get().persist();
@@ -1264,16 +1280,18 @@ export const useGame = create<SliceState>((set, get) => ({
         const progress = remote.chapterProgress[chapter];
         if (!snapshot.exists() || progress.rewardClaimed || !chapterReady(remoteState, chapter)) return { awarded: false, data: remote };
         const updatedProgress = { ...remote.chapterProgress, [chapter]: { ...progress, completed: true, rewardClaimed: true } };
-        const updated = { ...remote, xp: remote.xp + definition.completionReward.xp, buildPower: remote.buildPower + definition.completionReward.buildPower, chapterProgress: updatedProgress };
+        const data = Math.min(devopsResourceCapacities(remote.buildings).data, remote.data + (definition.completionReward.data ?? 0));
+        const updated = { ...remote, xp: remote.xp + definition.completionReward.xp, buildPower: remote.buildPower + definition.completionReward.buildPower, data, chapterProgress: updatedProgress };
         transaction.update(ref, {
           xp: updated.xp,
           buildPower: updated.buildPower,
+          data: updated.data,
           chapterProgress: updatedProgress,
         });
         return { awarded: true, data: updated };
       });
       if (result.awarded) {
-        set({ actionPending: false, xp: result.data.xp, buildPower: result.data.buildPower, chapterProgress: result.data.chapterProgress });
+        set({ actionPending: false, xp: result.data.xp, buildPower: result.data.buildPower, data: result.data.data, chapterProgress: result.data.chapterProgress });
       } else {
         set({ actionPending: false });
       }
@@ -1680,8 +1698,10 @@ export const useGame = create<SliceState>((set, get) => ({
     if (state.activeRepositoryFork) return 'Finish the current simulated fork before starting another.';
     if (state.forkedRepositories.includes(repositoryId)) return 'This educational repository has already been forked in your village.';
     const definition = REPOSITORY_NETWORK[repositoryId];
+    if (!state.chapterProgress.git.rewardClaimed) return 'Complete and claim the Git Fundamentals chapter to earn Data for repository work.';
     if (headquartersLevel(state.buildings) < definition.headquartersLevel) return `Upgrade the Town Hall to level ${definition.headquartersLevel} to access ${definition.name}.`;
-    set({ activeRepositoryFork: { repositoryId, startedAt: now } });
+    if (state.data < definition.dataCost) return `This fork costs ${definition.dataCost} Data; you have ${Math.floor(state.data)}.`;
+    set({ activeRepositoryFork: { repositoryId, startedAt: now }, data: state.data - definition.dataCost });
     get().persist();
     return `Simulated fork started for ${definition.name}. No GitHub request was made.`;
   },
@@ -1700,11 +1720,13 @@ export const useGame = create<SliceState>((set, get) => ({
       if (!currentFork || currentFork.repositoryId !== repositoryId || now - currentFork.startedAt < REPOSITORY_FORK_DURATION_MS
         || current.forkedRepositories.includes(repositoryId)) return false;
       const daily = recordDailyMissionEvent(current, 'fork_repository', 1, now);
+      const data = Math.min(devopsResourceCapacities(current.buildings, now).data, current.data + definition.reward.data);
       set({
         ...daily,
         activeRepositoryFork: null,
         forkedRepositories: [...current.forkedRepositories, repositoryId],
         buildPower: current.buildPower + definition.reward.buildPower,
+        data,
         xp: current.xp + definition.reward.xp,
       });
       get().persist();
@@ -1732,17 +1754,19 @@ export const useGame = create<SliceState>((set, get) => ({
           const daily = recordDailyMissionEvent(remote, 'fork_repository', 1, now);
           const forkedRepositories = [...remote.forkedRepositories, repositoryId];
           const buildPower = remote.buildPower + definition.reward.buildPower;
+          const data = Math.min(devopsResourceCapacities(remote.buildings, now).data, remote.data + definition.reward.data);
           const xp = remote.xp + definition.reward.xp;
           transaction.update(ref, {
             activeRepositoryFork: null,
             forkedRepositories,
             buildPower,
+            data,
             xp,
             dailyMissionDay: daily.dailyMissionDay,
             dailyMissionProgress: daily.dailyMissionProgress,
             dailyMissionClaimed: daily.dailyMissionClaimed,
           });
-          return { status: 'awarded' as const, daily, forkedRepositories, buildPower, xp };
+          return { status: 'awarded' as const, daily, forkedRepositories, buildPower, data, xp };
         });
         if (result.status === 'not-ready') {
           set({ claimPending: false });
@@ -1761,6 +1785,7 @@ export const useGame = create<SliceState>((set, get) => ({
           activeRepositoryFork: null,
           forkedRepositories: result.forkedRepositories,
           buildPower: result.buildPower,
+          data: result.data,
           xp: result.xp,
           dailyMissionDay: result.daily.dailyMissionDay,
           dailyMissionProgress: result.daily.dailyMissionProgress,
@@ -1808,6 +1833,7 @@ export const useGame = create<SliceState>((set, get) => ({
       set({
         activeContainerImageBuild: null,
         containerImages: [...current.containerImages, imageId],
+        containers: Math.min(devopsResourceCapacities(current.buildings, now).containers, current.containers + 1),
         containerActivityLog: [...current.containerActivityLog, `Completed simulated image build: ${CONTAINER_IMAGES[imageId].imageTag}.`].slice(-12),
       });
       get().persist();
@@ -1833,19 +1859,20 @@ export const useGame = create<SliceState>((set, get) => ({
           const remoteBuild = remote.activeContainerImageBuild;
           if (!remoteBuild || remoteBuild.imageId !== imageId || now - remoteBuild.startedAt < CONTAINER_IMAGE_BUILD_MS) return { status: 'not-ready' as const };
           const containerImages = [...remote.containerImages, imageId];
+          const containers = Math.min(devopsResourceCapacities(remote.buildings, now).containers, remote.containers + 1);
           const containerActivityLog = [...remote.containerActivityLog, `Completed simulated image build: ${CONTAINER_IMAGES[imageId].imageTag}.`].slice(-12);
-          transaction.update(ref, { activeContainerImageBuild: null, containerImages, containerActivityLog });
-          return { status: 'completed' as const, containerImages, containerActivityLog };
+          transaction.update(ref, { activeContainerImageBuild: null, containerImages, containers, containerActivityLog });
+          return { status: 'completed' as const, containerImages, containers, containerActivityLog };
         });
         if (result.status === 'not-ready') {
           set({ claimPending: false });
           return false;
         }
         if (result.status === 'already-built') {
-          set({ claimPending: false, activeContainerImageBuild: result.remote.activeContainerImageBuild, containerImages: result.remote.containerImages });
+          set({ claimPending: false, activeContainerImageBuild: result.remote.activeContainerImageBuild, containerImages: result.remote.containerImages, containers: result.remote.containers });
           return false;
         }
-        set({ claimPending: false, activeContainerImageBuild: null, containerImages: result.containerImages, containerActivityLog: result.containerActivityLog });
+        set({ claimPending: false, activeContainerImageBuild: null, containerImages: result.containerImages, containers: result.containers, containerActivityLog: result.containerActivityLog });
         return true;
       } catch (error) {
         console.warn('The simulated image build could not be confirmed in the cloud save.', error);
@@ -1862,11 +1889,13 @@ export const useGame = create<SliceState>((set, get) => ({
     if (state.actionPending || state.claimPending) return 'Wait for the current village action to finish.';
     if (!state.containerImages.includes(imageId)) return 'Build this training image before running a container.';
     if (state.runningContainers.includes(imageId)) return 'This simulated container is already running.';
+    if (state.containers < 1) return 'No Containers deployment credits remain. Complete another training image build first.';
     const yard = state.buildings.find((building) => building.type === 'docker_yard');
     if (!yard || yard.status !== 'active') return 'The Docker Yard must be active to run this training container.';
     const daily = recordDailyMissionEvent(state, 'run_container', 1, now);
     set({
       runningContainers: [...state.runningContainers, imageId],
+      containers: state.containers - 1,
       containerActivityLog: [...state.containerActivityLog, `Started simulated container from ${CONTAINER_IMAGES[imageId].imageTag} on ${CONTAINER_IMAGES[imageId].portMapping}.`].slice(-12),
       ...daily,
     });
