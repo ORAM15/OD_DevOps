@@ -5,16 +5,16 @@ import { normalizeSave, useGame, chapterRequirements, headquartersLevel } from '
 import { currentMoment } from '../ui/Mentor';
 
 const positions: Record<BuildingId, { x: number; y: number }> = {
-  git_base: { x: 6, y: 9 },
-  gold_mine: { x: 3, y: 6 },
-  gold_storage: { x: 9, y: 3 },
-  elixir_collector: { x: 3, y: 3 },
-  elixir_storage: { x: 9, y: 9 },
-  pipeline_workshop: { x: 8, y: 6 },
-  docker_yard: { x: 6, y: 2 },
-  automation_guild: { x: 3, y: 9 },
-  crop_farm: { x: 11, y: 6 },
-  processing_workshop: { x: 0, y: 9 },
+  git_base: { x: 8, y: 11 },
+  gold_mine: { x: 5, y: 8 },
+  gold_storage: { x: 11, y: 5 },
+  elixir_collector: { x: 5, y: 5 },
+  elixir_storage: { x: 11, y: 11 },
+  pipeline_workshop: { x: 10, y: 8 },
+  docker_yard: { x: 8, y: 4 },
+  automation_guild: { x: 5, y: 11 },
+  crop_farm: { x: 13, y: 8 },
+  processing_workshop: { x: 2, y: 11 },
 };
 
 let testNow = 0;

@@ -1,9 +1,10 @@
 import React from 'react';
 import { useGame, chapterAccessRequirement, chapterRequirements, headquartersLevel, type QuizResult } from '@/src/game/state/slice';
-import { BASE_STORAGE_CAPACITY, BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CROPS, FARM_RULES, PLAYER_LEVEL_XP_THRESHOLDS, PROCESSING_RECIPES, VILLAGE_ORDERS, playerLevelForXp, type BuildingDefinition, type BuildingId, type ChapterId, type CropId, type OrderId, type ProcessedGoodId } from '@/src/game/content/definitions';
+import { BASE_STORAGE_CAPACITY, BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CROPS, DAILY_MISSIONS, FARM_RULES, PLAYER_LEVEL_XP_THRESHOLDS, PROCESSING_RECIPES, VILLAGE_ORDERS, playerLevelForXp, type BuildingDefinition, type BuildingId, type ChapterId, type CropId, type DailyMissionId, type OrderId, type ProcessedGoodId } from '@/src/game/content/definitions';
 import { ArrowRight, ArrowUpCircle, BookOpen, Box, CheckCircle2, Coins, Cpu, Crosshair, Droplets, Gift, GitBranch, GraduationCap, Hammer, Lock, Rotate3D, Swords, Timer, Trees, Users, Workflow, X, Zap } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 import { MentorSystem, MentorTeachingNote } from '@/src/game/ui/Mentor';
+import { OrchestrationModal } from '@/src/game/ui/OrchestrationModal';
 import type { GameOverlay, LearningTab, OpenLearning } from '@/src/game/ui/overlay';
 import { EXPEDITION_RULES, SCOUT } from '@/src/game/content/definitions';
 import { evaluateExpedition, utcDayKey } from '@/src/game/state/activities';
@@ -68,7 +69,12 @@ function MissionPanel({onOpenLearning,onOpenBuildings,onOpenExpedition}:{onOpenL
   const claimedCicd = useGame((s) => s.missionCicdClaimed);
   const requirements = chapterRequirements({buildings,chapterProgress:allProgress,missionGitClaimed:claimedFirst,missionCicdClaimed:claimedCicd},chapter);
   const claimChapter = useGame((s) => s.claimChapterReward);
+  const dailyMissionDay = useGame((s) => s.dailyMissionDay);
+  const dailyMissionProgress = useGame((s) => s.dailyMissionProgress);
+  const dailyMissionClaimed = useGame((s) => s.dailyMissionClaimed);
+  const claimDailyMission = useGame((s) => s.claimDailyMission);
   const pending = useGame((s) => s.actionPending);
+  const claimPending = useGame((s) => s.claimPending);
   const ready = requirements.length === 0;
   const tasks = [
     { label: 'Lesson', done: progress.lessonCompleted, tab: 'lesson' as const },
@@ -82,6 +88,19 @@ function MissionPanel({onOpenLearning,onOpenBuildings,onOpenExpedition}:{onOpenL
     {!progress.rewardClaimed && ready && <button className="claim-button" onClick={() => { void claimChapter(chapter); }} disabled={pending}><Gift size={14}/> Claim chapter reward</button>}
     {progress.rewardClaimed && <div className="mission-next"><ArrowUpCircle size={13}/> {chapter === 'git' ? 'Upgrade headquarters to unlock CI/CD' : chapter === 'cicd' ? 'Upgrade headquarters to unlock Docker' : 'Cloud curriculum preview only'}</div>}
     {!ready && <small className="mission-locked">{requirements[0]}</small>}
+    <div className="daily-missions">
+      <div className="daily-missions-heading"><small>DAILY MISSIONS</small><span>UTC · {dailyMissionDay}</span></div>
+      {(Object.keys(DAILY_MISSIONS) as DailyMissionId[]).map((id) => {
+        const mission = DAILY_MISSIONS[id];
+        const progressToday = dailyMissionDay === utcDayKey(Date.now()) ? dailyMissionProgress[id] : 0;
+        const claimedToday = dailyMissionDay === utcDayKey(Date.now()) && dailyMissionClaimed.includes(id);
+        const complete = progressToday >= mission.target;
+        return <article className="daily-mission" key={id}>
+          <div className="daily-mission-copy"><b>{mission.title}</b><small>{mission.description}</small><div className="daily-mission-track"><i style={{ width: `${Math.min(100, progressToday / mission.target * 100)}%` }}/></div><span>{progressToday} / {mission.target} · +{mission.reward.buildPower} BP{mission.reward.gold ? ` · +${mission.reward.gold} Gold` : ''} · +{mission.reward.xp} XP</span></div>
+          <button type="button" className="daily-claim-button" disabled={!complete || claimedToday || claimPending || pending} onClick={() => { void claimDailyMission(id); }}>{claimedToday ? 'Claimed' : complete ? 'Claim' : 'In progress'}</button>
+        </article>;
+      })}
+    </div>
     <button type="button" className="expedition-open-button" onClick={onOpenExpedition}><Swords size={14}/><span><b>Training &amp; expeditions</b><small>Optional repeatable single-player activity</small></span><ArrowRight size={14}/></button>
   </section>;
 }
@@ -345,7 +364,7 @@ function BuildingCatalogModal({onClose}:{onClose:()=>void}) {
   </section></div>;
 }
 
-function BuildingInspector({onOpenLearning,onOpenEconomy,onShowRoadmap}:{onOpenLearning:OpenLearning;onOpenEconomy:()=>void;onShowRoadmap:()=>void}) {
+function BuildingInspector({onOpenLearning,onOpenEconomy,onOpenOrchestration,onShowRoadmap}:{onOpenLearning:OpenLearning;onOpenEconomy:()=>void;onOpenOrchestration:()=>void;onShowRoadmap:()=>void}) {
   const selectedId=useGame((s)=>s.selectedId);
   const buildings=useGame((s)=>s.buildings);
   const clearSelection=useGame((s)=>s.select);
@@ -379,6 +398,7 @@ function BuildingInspector({onOpenLearning,onOpenEconomy,onShowRoadmap}:{onOpenL
     {!hq&&!buildingUpgradeCost&&<small className="inspector-stat">Maximum building level reached.</small>}
     {!hq&&building.type==='git_base'&&<button className="secondary-action inspector-action" onClick={()=>onOpenLearning('lesson','git')}>Open Git chapter</button>}
     {!hq&&building.type==='pipeline_workshop'&&headquartersLevel(buildings)>=2&&<button className="secondary-action inspector-action" onClick={()=>onOpenLearning('lesson','cicd')}>Open CI/CD chapter</button>}
+    {!hq&&building.type==='pipeline_workshop'&&<button className="primary-action inspector-action" disabled={building.status!=='active'} onClick={onOpenOrchestration}>{building.status==='active'?'Open release orchestration':'Finish construction to run a pipeline'}</button>}
     {!hq&&building.type==='docker_yard'&&headquartersLevel(buildings)>=3&&<button className="secondary-action inspector-action" onClick={()=>onOpenLearning('lesson','docker')}>Open Docker chapter</button>}
     {hq&&upgradeCost&&<>
       <div className="upgrade-cost">Next level: {upgradeCost.buildPower} BP · {upgradeCost.gold} Gold · {upgradeCost.elixir} Elixir · {upgradeCost.xp} XP</div>
@@ -406,14 +426,16 @@ export function GameUI({overlay,onOverlayChange}:GameUIProps) {
   const openBuildings=React.useCallback(()=>onOverlayChange({type:'buildings'}),[onOverlayChange]);
   const openExpedition=React.useCallback(()=>onOverlayChange({type:'expedition'}),[onOverlayChange]);
   const openEconomy=React.useCallback(()=>onOverlayChange({type:'economy'}),[onOverlayChange]);
+  const openOrchestration=React.useCallback(()=>onOverlayChange({type:'orchestration'}),[onOverlayChange]);
   return <div className="village-ui"><ResourceBar/>
     <div className="left-rail"><div className="season-badge"><span>✦</span><b>SEASON 01</b><small>GREENFIELD</small></div><div className="world-note"><Trees size={15}/> Meadow biome</div><div className="world-note"><Zap size={14}/> {chapterProgress[activeChapter].lessonCompleted?'Lesson learned':`Chapter ${CHAPTERS[activeChapter].headquartersLevel} active`}</div></div>
-    <div className="right-rail">{rightPanel==='inspection'&&selectedId?<BuildingInspector onOpenLearning={openLearning} onOpenEconomy={openEconomy} onShowRoadmap={()=>setRightPanel('roadmap')}/>:<TechPanel onOpenLearning={openLearning} onShowInspection={()=>setRightPanel('inspection')}/>}<FocusButton/></div>
+    <div className="right-rail">{rightPanel==='inspection'&&selectedId?<BuildingInspector onOpenLearning={openLearning} onOpenEconomy={openEconomy} onOpenOrchestration={openOrchestration} onShowRoadmap={()=>setRightPanel('roadmap')}/>:<TechPanel onOpenLearning={openLearning} onShowInspection={()=>setRightPanel('inspection')}/>}<FocusButton/></div>
     <div className="bottom-ui"><MentorSystem overlay={overlay} onOverlayChange={onOverlayChange} onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenEconomy={openEconomy} onOpenExpedition={openExpedition}/><BuildMenu onOpenBuildings={openBuildings} onOpenLearning={openLearning} onOpenEconomy={openEconomy}/><MissionPanel onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenExpedition={openExpedition}/></div>
     <div className="terrain-caption">OUTPOST 01 <span>•</span> {CHAPTERS[activeChapter].title.toUpperCase()}</div>
     {overlay?.type==='learning'&&<LearningModal initialTab={overlay.tab} initialChapter={overlay.chapter} onClose={closeOverlay}/>}
     {overlay?.type==='buildings'&&<BuildingCatalogModal onClose={closeOverlay}/>}
     {overlay?.type==='expedition'&&<ExpeditionModal onClose={closeOverlay} onOpenBuildings={openBuildings}/>}
     {overlay?.type==='economy'&&<EconomyModal onClose={closeOverlay} onOpenBuildings={openBuildings}/>}
+    {overlay?.type==='orchestration'&&<OrchestrationModal onClose={closeOverlay}/>}
   </div>;
 }

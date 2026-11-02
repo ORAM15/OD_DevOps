@@ -1,57 +1,77 @@
 pipeline {
     agent any
 
-    environment {
-        DOCKER_IMAGE = "oram/clashing-devtools:latest"
+    options {
+        timeout(time: 20, unit: 'MINUTES')
     }
 
     stages {
         stage('Checkout') {
             steps {
-                git branch: 'main', url: 'https://github.com/oram/clashing-devtools.git'
+                checkout scm
+            }
+        }
+
+        stage('Prepare Node') {
+            steps {
+                sh 'node --version'
+                sh 'npm --version'
             }
         }
 
         stage('Install Dependencies') {
             steps {
-                sh 'npm install'
+                sh 'npm ci'
             }
         }
 
-        stage('Security Scan') {
+        stage('Type Check') {
             steps {
-                sh 'npm audit'
-                // Simulate container security scan
-                sh 'echo "Scanning for CVEs..."'
+                sh 'npm run lint'
             }
         }
 
-        stage('Build Frontend') {
+        stage('Tests') {
+            steps {
+                sh 'npm test'
+            }
+        }
+
+        stage('Production Build') {
             steps {
                 sh 'npm run build'
             }
         }
 
-        stage('Containerize') {
+        stage('Container Image') {
+            when {
+                expression {
+                    sh(script: 'command -v docker >/dev/null 2>&1', returnStatus: true) == 0
+                }
+            }
             steps {
-                sh 'docker build -t ${DOCKER_IMAGE} .'
+                sh 'docker build -t clashing-devtools-3d:${BUILD_NUMBER} .'
             }
         }
 
-        stage('Deploy to Staging') {
+        stage('Staging Health Check') {
+            when {
+                expression {
+                    return env.STAGING_HEALTH_URL?.trim()
+                }
+            }
             steps {
-                sh 'docker-compose up -d'
-                sh 'echo "Health check passing. Application reachable on port 3000."'
+                sh 'curl --fail --silent --show-error "${STAGING_HEALTH_URL%/}/healthz"'
             }
         }
     }
 
     post {
         success {
-            echo 'Deployment successful! Pipeline green.'
+            echo 'Source validation completed successfully.'
         }
         failure {
-            echo 'Deployment failed. Alerting DevOps team.'
+            echo 'Source validation failed. Review the stage output for the first failing check.'
         }
     }
 }

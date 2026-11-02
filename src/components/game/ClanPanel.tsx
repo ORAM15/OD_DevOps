@@ -15,7 +15,7 @@ interface ClanPanelProps {
 }
 
 export const ClanPanel: React.FC<ClanPanelProps> = ({ stats, clan, onClose, onFork, isForking }) => {
-  const [activeTab, setActiveTab] = useState<'members' | 'resources' | 'invites'>('members');
+  const [activeTab, setActiveTab] = useState<'members' | 'resources' | 'ranking' | 'invites'>('members');
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [inviteUsername, setInviteUsername] = useState('');
   const [invites, setInvites] = useState<ClanInvite[]>([

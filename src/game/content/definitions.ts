@@ -3,6 +3,13 @@ export type ResourceId = 'gold' | 'elixir';
 export type CropId = 'wheat' | 'berries' | 'herbs';
 export type ProcessedGoodId = 'flour' | 'jam' | 'tonic';
 export type OrderId = 'wheat_dispatch' | 'berry_basket' | 'flour_delivery' | 'jam_delivery' | 'tonic_delivery';
+export type DailyMissionId = 'harvest_crops' | 'fulfill_order' | 'finish_construction';
+
+export const DAILY_MISSIONS = {
+  harvest_crops: { title: 'Harvest crops', description: 'Collect crops from three growing plots.', target: 3, reward: { buildPower: 100, gold: 0, xp: 15 } },
+  fulfill_order: { title: 'Fill a village order', description: 'Deliver one completed order to the village board.', target: 1, reward: { buildPower: 120, gold: 50, xp: 20 } },
+  finish_construction: { title: 'Finish construction', description: 'Complete one building project in your village.', target: 1, reward: { buildPower: 80, gold: 0, xp: 15 } },
+} satisfies Record<DailyMissionId, { title: string; description: string; target: number; reward: { buildPower: number; gold: number; xp: number } }>;
 
 export const PLAYER_LEVEL_XP_THRESHOLDS = [0, 250, 600, 1_100, 1_800] as const;
 

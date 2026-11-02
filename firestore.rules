@@ -1,6 +1,67 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // The active 3D game stores one private save document per authenticated player.
+    // Clan records are not currently implemented in this collection model.
+    match /slice1_players/{userId} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == userId;
+      }
+
+      function validBuilding(building) {
+        return building is map
+          && building.keys().hasOnly(['id', 'type', 'gridX', 'gridY', 'level', 'status', 'underConstructionUntil', 'constructionDuration'])
+          && building.id is string
+          && building.type in ['townhall', 'git_base', 'gold_mine', 'gold_storage', 'elixir_collector', 'elixir_storage', 'crop_farm', 'processing_workshop', 'pipeline_workshop', 'docker_yard', 'automation_guild']
+          && building.gridX is int && building.gridX >= 0 && building.gridX < 17
+          && building.gridY is int && building.gridY >= 0 && building.gridY < 17
+          && building.level is int && building.level >= 1 && building.level <= 10
+          && building.status in ['active', 'constructing'];
+      }
+
+      function validGameSave(data) {
+        return data.keys().hasOnly([
+            'schemaVersion', 'buildPower', 'gold', 'elixir', 'lastProductionAt', 'xp', 'buildings',
+            'missionGitComplete', 'missionGitClaimed', 'techCiCdRevealed', 'missionCicdComplete',
+            'missionCicdClaimed', 'guideStep', 'chapterProgress', 'scouts', 'scoutTrainingUntil',
+            'expeditionCompletions', 'expeditionAttemptsToday', 'expeditionDay', 'lastExpeditionAt',
+            'lastExpeditionResult', 'cropSeeds', 'cropInventory', 'processedInventory', 'farmPlots',
+            'processingJob', 'cropHarvests', 'ordersFulfilled', 'dailyMissionDay',
+            'dailyMissionProgress', 'dailyMissionClaimed'
+          ])
+          && data.schemaVersion == 6
+          && data.buildPower is number && data.buildPower >= 0 && data.buildPower <= 1000000000
+          && data.gold is number && data.gold >= 0 && data.gold <= 1000000000
+          && data.elixir is number && data.elixir >= 0 && data.elixir <= 1000000000
+          && data.xp is number && data.xp >= 0 && data.xp <= 1000000000
+          && data.buildings is list && data.buildings.size() <= 16
+          && data.buildings.size() >= 1
+          && data.buildings[0].type == 'townhall'
+          && validBuilding(data.buildings[0])
+          && data.farmPlots is list && data.farmPlots.size() == 3
+          && data.chapterProgress is map
+          && data.cropSeeds is map && data.cropInventory is map
+          && data.processedInventory is map && data.ordersFulfilled is map
+          && (!data.keys().hasAny(['dailyMissionDay', 'dailyMissionProgress', 'dailyMissionClaimed'])
+            || (data.keys().hasAll(['dailyMissionDay', 'dailyMissionProgress', 'dailyMissionClaimed'])
+              && data.dailyMissionDay is string
+              && data.dailyMissionDay.matches('^\\d{4}-\\d{2}-\\d{2}$')
+              && data.dailyMissionProgress is map
+              && data.dailyMissionProgress.keys().hasOnly(['harvest_crops', 'fulfill_order', 'finish_construction'])
+              && data.dailyMissionProgress.keys().hasAll(['harvest_crops', 'fulfill_order', 'finish_construction'])
+              && data.dailyMissionProgress.harvest_crops is int && data.dailyMissionProgress.harvest_crops >= 0 && data.dailyMissionProgress.harvest_crops <= 3
+              && data.dailyMissionProgress.fulfill_order is int && data.dailyMissionProgress.fulfill_order >= 0 && data.dailyMissionProgress.fulfill_order <= 1
+              && data.dailyMissionProgress.finish_construction is int && data.dailyMissionProgress.finish_construction >= 0 && data.dailyMissionProgress.finish_construction <= 1
+              && data.dailyMissionClaimed is list && data.dailyMissionClaimed.size() <= 3
+              && data.dailyMissionClaimed.hasOnly(['harvest_crops', 'fulfill_order', 'finish_construction'])));
+      }
+
+      allow get: if isOwner();
+      allow list: if false;
+      allow create, update: if isOwner() && validGameSave(request.resource.data);
+      allow delete: if false;
+    }
+
     // 0. Global Safety Net
     match /{document=**} {
       allow read, write: if false;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { evaluateExpedition, calculateProduction, resolveExpedition, settleExpedition, utcDayKey, type ExpeditionReadiness } from './activities';
-import { BUILDING_CATALOG, CROPS, EXPEDITION_RULES, FARM_RULES, PROCESSING_RECIPES } from '../content/definitions';
+import { BUILDING_CATALOG, CHAPTERS, CROPS, EXPEDITION_RULES, FARM_RULES, PROCESSING_RECIPES } from '../content/definitions';
 import { isPlacementValid, normalizeSave, SAVE_SCHEMA_VERSION, useGame } from './slice';
 
 const timestamp = Date.UTC(2026, 9, 12, 12);
@@ -109,29 +109,116 @@ test('schema migration preserves legacy progress and initializes the optional ac
   const initial = normalizeSave(undefined);
   const git = { id: 'git-old', type: 'git_base' as const, gridX: 6, gridY: 9, level: 1, status: 'active' as const, underConstructionUntil: null, constructionDuration: null };
   const oldSave = normalizeSave({
-    schemaVersion: 3,
+    schemaVersion: 5,
     buildPower: 123,
+    gold: 290,
+    elixir: 80,
+    lastProductionAt: 12345,
     xp: 430,
     missionGitClaimed: true,
+    guideStep: 'gitActive',
+    chapterProgress: {
+      ...initial.chapterProgress,
+      git: { ...initial.chapterProgress.git, lessonSections: [CHAPTERS.git.lessonSections[0].id], quizAttempts: 2 },
+    },
+    cropInventory: { wheat: 3, berries: 2, herbs: 1 },
+    cropSeeds: { wheat: 4, berries: 5, herbs: 6 },
     buildings: [{ ...initial.buildings[0], level: 2 }, git],
   }, initial);
 
   assert.equal(oldSave.schemaVersion, SAVE_SCHEMA_VERSION);
   assert.equal(oldSave.buildPower, 123);
+  assert.equal(oldSave.gold, 290);
+  assert.equal(oldSave.elixir, 80);
+  assert.equal(oldSave.lastProductionAt, 12345);
   assert.equal(oldSave.xp, 430);
   assert.equal(oldSave.missionGitClaimed, true);
+  assert.equal(oldSave.guideStep, 'gitActive');
+  assert.deepEqual(oldSave.chapterProgress.git.lessonSections, [CHAPTERS.git.lessonSections[0].id]);
+  assert.equal(oldSave.chapterProgress.git.quizAttempts, 2);
+  assert.deepEqual(oldSave.cropInventory, { wheat: 3, berries: 2, herbs: 1 });
+  assert.deepEqual(oldSave.cropSeeds, { wheat: 4, berries: 5, herbs: 6 });
   assert.equal(oldSave.buildings.find((building) => building.type === 'townhall')?.level, 2);
+  assert.deepEqual(
+    [oldSave.buildings.find((building) => building.type === 'townhall')?.gridX, oldSave.buildings.find((building) => building.type === 'townhall')?.gridY],
+    [8, 8],
+    'the legacy headquarters is recentered on the expanded 17 by 17 world',
+  );
+  assert.deepEqual(
+    [oldSave.buildings.find((building) => building.type === 'git_base')?.gridX, oldSave.buildings.find((building) => building.type === 'git_base')?.gridY],
+    [8, 11],
+    'legacy building coordinates receive the two-tile migration offset',
+  );
   assert.equal(oldSave.scouts, 0);
   assert.equal(oldSave.scoutTrainingUntil, null);
   assert.equal(oldSave.lastExpeditionResult, null);
-  assert.equal(oldSave.cropSeeds.wheat, FARM_RULES.starterSeedsPerCrop);
+  assert.equal(oldSave.cropSeeds.wheat, 4);
   assert.equal(oldSave.farmPlots.length, FARM_RULES.plotCount);
   assert.equal(oldSave.cropHarvests, 0);
   assert.ok('automation_guild' in BUILDING_CATALOG);
 
+  const migratedAgain = normalizeSave(oldSave, initial);
+  assert.deepEqual(migratedAgain.buildings, oldSave.buildings, 'schema version prevents a second coordinate shift');
+
   const malformed = normalizeSave({ farmPlots: [{}] as never, processingJob: {} as never });
   assert.deepEqual(malformed.farmPlots, Array.from({ length: FARM_RULES.plotCount }, () => null));
   assert.equal(malformed.processingJob, null);
+});
+
+test('expanded placement rejects map-edge footprints and coordinates outside the 17 by 17 world', () => {
+  const initial = normalizeSave(undefined);
+  assert.equal(initial.buildings.find((building) => building.type === 'townhall')?.gridX, 8);
+  assert.equal(initial.buildings.find((building) => building.type === 'townhall')?.gridY, 8);
+  assert.equal(isPlacementValid(initial.buildings, 0, 8, 'git_base'), false, 'the building footprint cannot cross the west boundary');
+  assert.equal(isPlacementValid(initial.buildings, 1, 8, 'git_base'), true);
+  assert.equal(isPlacementValid(initial.buildings, 17, 8, 'git_base'), false);
+  assert.equal(isPlacementValid(initial.buildings, 8, -1, 'git_base'), false);
+});
+
+test('local demo applies and saves the legacy grid migration once while retaining progress and timers', () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => { values.set(key, value); },
+      removeItem: (key: string) => { values.delete(key); },
+    },
+  });
+  try {
+    const initial = normalizeSave(undefined);
+    const oldSave = {
+      ...initial,
+      schemaVersion: 5,
+      buildPower: 321,
+      xp: 280,
+      lastProductionAt: Date.now(),
+      buildings: [
+        { ...initial.buildings[0], gridX: 6, gridY: 6, level: 2 },
+        { id: 'local-git-old', type: 'git_base' as const, gridX: 6, gridY: 9, level: 1, status: 'constructing' as const, underConstructionUntil: Date.now() + 5_000, constructionDuration: 15_000 },
+      ],
+    };
+    values.set('clashing-devtools-village-v1', JSON.stringify(oldSave));
+
+    useGame.getState().initDemo();
+    const migrated = useGame.getState();
+    assert.equal(migrated.schemaVersion, SAVE_SCHEMA_VERSION);
+    assert.equal(migrated.buildPower, 321);
+    assert.equal(migrated.xp, 280);
+    assert.deepEqual([migrated.buildings[0].gridX, migrated.buildings[0].gridY, migrated.buildings[0].level], [8, 8, 2]);
+    assert.deepEqual([migrated.buildings[1].gridX, migrated.buildings[1].gridY], [8, 11]);
+    assert.equal(migrated.buildings[1].underConstructionUntil, oldSave.buildings[1].underConstructionUntil);
+
+    const committed = JSON.parse(values.get('clashing-devtools-village-v1')!) as typeof oldSave;
+    assert.equal(committed.schemaVersion, SAVE_SCHEMA_VERSION);
+    assert.deepEqual([committed.buildings[1].gridX, committed.buildings[1].gridY], [8, 11]);
+    useGame.getState().initDemo();
+    assert.deepEqual([useGame.getState().buildings[1].gridX, useGame.getState().buildings[1].gridY], [8, 11]);
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  }
 });
 
 test('fresh placement rejects an occupied tile and charges a valid first build once', () => {
@@ -140,10 +227,10 @@ test('fresh placement rejects an occupied tile and charges a valid first build o
   useGame.getState().advanceIntro();
   assert.equal(useGame.getState().buildPower, 500);
   assert.equal(useGame.getState().beginPlacingBuilding('git_base'), null);
-  useGame.getState().placeBuilding(6, 6);
+  useGame.getState().placeBuilding(8, 8);
   assert.equal(useGame.getState().buildPower, 500);
   assert.equal(useGame.getState().buildings.length, 1);
-  assert.equal(isPlacementValid(useGame.getState().buildings, 6, 6, 'git_base'), false);
+  assert.equal(isPlacementValid(useGame.getState().buildings, 8, 8, 'git_base'), false);
 
   useGame.getState().placeBuilding(6, 9);
   assert.equal(useGame.getState().buildPower, 450);
@@ -186,6 +273,49 @@ test('farm crops persist across reload, return starter seeds, and repeatable ord
     if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
     else Reflect.deleteProperty(globalThis, 'localStorage');
   }
+});
+
+test('daily missions track real village actions, grant rewards once, and reset at the next UTC day', async () => {
+  const initial = normalizeSave(undefined);
+  const now = timestamp;
+  const nextDay = Date.UTC(2026, 9, 13, 0);
+  const farm = { id: 'daily-farm', type: 'crop_farm' as const, gridX: 11, gridY: 6, level: 1, status: 'active' as const, underConstructionUntil: null, constructionDuration: null };
+  const construction = { id: 'daily-git', type: 'git_base' as const, gridX: 4, gridY: 4, level: 1, status: 'constructing' as const, underConstructionUntil: now + 1_000, constructionDuration: 1_000 };
+  useGame.setState({
+    ...initial,
+    localMode: true,
+    loaded: true,
+    userId: null,
+    actionPending: false,
+    claimPending: false,
+    buildings: [...initial.buildings, farm, construction],
+    farmPlots: Array.from({ length: FARM_RULES.plotCount }, () => ({ cropId: 'wheat' as const, plantedAt: now - CROPS.wheat.growthMs, readyAt: now })),
+    dailyMissionDay: utcDayKey(now),
+    dailyMissionProgress: { harvest_crops: 0, fulfill_order: 0, finish_construction: 0 },
+    dailyMissionClaimed: [],
+    lastProductionAt: now,
+  });
+
+  useGame.getState().tick(now + 1_000);
+  assert.equal(useGame.getState().dailyMissionProgress.finish_construction, 1);
+  for (let plot = 0; plot < FARM_RULES.plotCount; plot += 1) assert.match(useGame.getState().harvestCrop(plot, now + 1_000) ?? '', /Harvested/);
+  assert.equal(useGame.getState().dailyMissionProgress.harvest_crops, 3);
+  assert.match(useGame.getState().fulfillOrder('wheat_dispatch', now + 1_000) ?? '', /Order fulfilled/);
+  assert.equal(useGame.getState().dailyMissionProgress.fulfill_order, 1);
+
+  const beforeRewards = { buildPower: useGame.getState().buildPower, gold: useGame.getState().gold, xp: useGame.getState().xp };
+  assert.equal(await useGame.getState().claimDailyMission('harvest_crops', now + 1_000), true);
+  assert.equal(await useGame.getState().claimDailyMission('fulfill_order', now + 1_000), true);
+  assert.equal(await useGame.getState().claimDailyMission('finish_construction', now + 1_000), true);
+  assert.equal(await useGame.getState().claimDailyMission('harvest_crops', now + 1_000), false);
+  assert.equal(useGame.getState().buildPower, beforeRewards.buildPower + 300);
+  assert.equal(useGame.getState().gold, beforeRewards.gold + 50);
+  assert.equal(useGame.getState().xp, beforeRewards.xp + 50);
+
+  useGame.getState().tick(nextDay);
+  assert.equal(useGame.getState().dailyMissionDay, utcDayKey(nextDay));
+  assert.deepEqual(useGame.getState().dailyMissionProgress, { harvest_crops: 0, fulfill_order: 0, finish_construction: 0 });
+  assert.deepEqual(useGame.getState().dailyMissionClaimed, []);
 });
 
 test('orders keep delivered goods when Gold storage cannot hold the full reward', () => {

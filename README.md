@@ -1,1 +1,47 @@
+# DevOps COT — Clashing DevTools 3D
 
+Clashing DevTools 3D is a browser game prototype where players build a village of DevOps infrastructure, progress through Git, CI/CD, and Docker learning chapters, grow crops, and run fictional engineering activities. Jenkins and Docker activities inside the game are simulations; they do not control external infrastructure.
+
+The active application entry point is `src/main.tsx`. See [the current feature status](docs/FEATURES.md), [architecture](docs/ARCHITECTURE.md), [testing](docs/TESTING.md), [deployment](docs/DEPLOYMENT.md), and the [change request](docs/change-requests/CR-2026-11-02-game-expansion.md).
+
+## Requirements
+
+- Node.js 22 or newer
+- npm
+
+Docker is optional for containerized deployment. Firebase is required for Google sign-in and cloud saves; local demo mode works without a Firebase connection.
+
+## Local development
+
+```sh
+npm ci
+npm run dev
+```
+
+Open `http://localhost:3000`. Choose **Play local demo** to use a save stored on the current device. To use Google sign-in and Firestore saves, configure `firebase-applet-config.json` with the Firebase web app and database IDs, enable Google as an Authentication provider, and deploy `firestore.rules` to that Firebase project. The Firebase web API key is a client identifier; Firestore rules and Firebase Auth enforce access. Do not place private provider credentials in frontend configuration.
+
+## Checks
+
+```sh
+npm run lint
+npm test
+npm run build
+```
+
+The Express server exposes `/healthz` and a deterministic in-memory training simulation at `/api/pipeline/runs` and `/api/pipeline/status`. These endpoints do not call Jenkins, Docker, GitHub, or a deployment environment.
+
+## Docker
+
+```sh
+docker compose up --build
+```
+
+The production image serves the Vite build from the Express server on port 3000, runs as the unprivileged Node user, and checks `/healthz`. It has no required Gemini key or other provider secret.
+
+## Jenkins
+
+The `Jenkinsfile` uses the job's SCM checkout, then runs `npm ci`, type checking, tests, and the production build. It builds a Docker image when Docker is available on the agent. Set `STAGING_HEALTH_URL` to a deployed test instance's base URL to enable a real HTTP health request; this pipeline does not deploy the application. No Jenkins execution has been recorded yet.
+
+## Scope and status
+
+The 17 by 17 world migration, daily mission loop, and deployment hardening are part of the current implementation request. Clan membership, Builder AI, repository forking, and Docker container gameplay are not yet implemented in the active UI. See [feature status](docs/FEATURES.md) for the exact current state. This repository is an active prototype and is not described as production-ready.

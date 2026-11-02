@@ -3,18 +3,18 @@ import { Canvas, ThreeEvent, useFrame } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei/core/OrbitControls';
 import { Html } from '@react-three/drei/web/Html';
 import * as THREE from 'three';
-import { useGame, GRID_SIZE, SliceBuilding, isPlacementValid } from '@/src/game/state/slice';
+import { useGame, GRID_SIZE, WORLD_TILE_SIZE, SliceBuilding, isPlacementValid } from '@/src/game/state/slice';
 import { BUILDING_CATALOG, CROPS, type BuildingId, type CropId } from '@/src/game/content/definitions';
 
-const TILE = 4;
+const TILE = WORLD_TILE_SIZE;
 const OFFSET = (GRID_SIZE - 1) / 2;
 const gridToWorld = (gx: number, gy: number): [number, number, number] => [(gx - OFFSET) * TILE, 0, (gy - OFFSET) * TILE];
-export const SUGGESTED_GIT = { x: 6, y: 9 };
-const SUGGESTED_CICD = { x: 8, y: 6 };
+export const SUGGESTED_GIT = { x: 8, y: 11 };
+const SUGGESTED_CICD = { x: 10, y: 8 };
 const SUGGESTED_BUILDINGS: Partial<Record<BuildingId, { x: number; y: number }>> = {
-  gold_mine: { x: 3, y: 6 }, gold_storage: { x: 9, y: 3 }, elixir_collector: { x: 3, y: 3 }, elixir_storage: { x: 9, y: 9 }, docker_yard: { x: 6, y: 2 }, automation_guild: { x: 3, y: 9 }, crop_farm: { x: 11, y: 6 }, processing_workshop: { x: 0, y: 9 },
+  gold_mine: { x: 5, y: 8 }, gold_storage: { x: 11, y: 5 }, elixir_collector: { x: 5, y: 5 }, elixir_storage: { x: 11, y: 11 }, docker_yard: { x: 8, y: 4 }, automation_guild: { x: 5, y: 11 }, crop_farm: { x: 13, y: 8 }, processing_workshop: { x: 2, y: 11 },
 };
-const HOME_TARGET = new THREE.Vector3(...gridToWorld(6, 6));
+const HOME_TARGET = new THREE.Vector3(...gridToWorld(Math.floor(GRID_SIZE / 2), Math.floor(GRID_SIZE / 2)));
 const FOCUS_TARGET = HOME_TARGET.clone();
 
 function Terrain() {
@@ -22,8 +22,8 @@ function Terrain() {
   const tileLine = useMemo(() => new THREE.MeshBasicMaterial({ color: '#d8efaa', transparent: true, opacity: 0.32 }), []);
   return <group>
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.3, 0]} receiveShadow><planeGeometry args={[240, 240]} /><meshStandardMaterial color="#b9d8ec" roughness={1} /></mesh>
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.08, 0]} receiveShadow><circleGeometry args={[34, 48]} /><primitive object={grass} attach="material" /></mesh>
-    <mesh position={[0, -0.58, 0]}><cylinderGeometry args={[34, 36, 0.8, 48]} /><meshStandardMaterial color="#9b7048" roughness={1} /></mesh>
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.08, 0]} receiveShadow><circleGeometry args={[52, 64]} /><primitive object={grass} attach="material" /></mesh>
+    <mesh position={[0, -0.58, 0]}><cylinderGeometry args={[52, 54, 0.8, 64]} /><meshStandardMaterial color="#9b7048" roughness={1} /></mesh>
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 0]}><planeGeometry args={[GRID_SIZE * TILE, GRID_SIZE * TILE]} /><meshBasicMaterial color="#8dc967" transparent opacity={0.2} /></mesh>
     {Array.from({ length: GRID_SIZE + 1 }, (_, i) => {
       const p = -GRID_SIZE * TILE / 2 + i * TILE;
@@ -32,7 +32,7 @@ function Terrain() {
         <mesh position={[0, 0.025, p]}><boxGeometry args={[GRID_SIZE * TILE, 0.012, 0.035]} /><primitive object={tileLine} attach="material" /></mesh>
       </React.Fragment>;
     })}
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.035, 0]}><ringGeometry args={[34.1, 34.35, 48]} /><meshStandardMaterial color="#e6c47c" roughness={1} side={THREE.DoubleSide} /></mesh>
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.035, 0]}><ringGeometry args={[52.1, 52.5, 64]} /><meshStandardMaterial color="#e6c47c" roughness={1} side={THREE.DoubleSide} /></mesh>
     <group position={[0, 0, -39]}><mesh position={[0, 1.1, 0]}><boxGeometry args={[18, 2.2, 3]} /><meshStandardMaterial color="#d7f0ff" roughness={1} /></mesh>{Array.from({ length: 8 }, (_, i) => <mesh key={i} position={[-8 + i * 2.25, 2.5 + (i % 2) * 0.5, 0]}><coneGeometry args={[1.7, 2.5, 6]} /><meshStandardMaterial color={i % 2 ? '#6bb5d6' : '#86c9e3'} roughness={1} /></mesh>)}</group>
   </group>;
 }
@@ -52,11 +52,11 @@ function Rock({ position, scale = 1 }: { position: [number, number, number]; sca
 
 function Props() {
   return <group>
-    {[[ -28, -17, 1.1],[-25, 13, 0.9],[-21, 24, 1.15],[-12, -27, 0.9],[7, -28, 1.05],[23, -17, 1.2],[27, 5, 0.95],[22, 24, 1.1],[1, 28, 0.95],[-30, 2, 1.1],[13, 30, 0.8]].map(([x,z,s],i) => <group key={i}><Tree position={[x, 0, z]} scale={s} /></group>)}
-    {[[ -18, -20],[-9, 26],[18, 21],[29, -9],[-29, 10],[12, -29]].map(([x,z],i) => <group key={i}><Rock position={[x, 0.2, z]} scale={0.8 + (i % 3) * 0.2} /></group>)}
-    <group position={[-14, 0, -3]}><mesh position={[0, 0.55, 0]}><cylinderGeometry args={[0.65,0.75,1.1,8]} /><meshStandardMaterial color="#d89b45" /></mesh><mesh position={[0,1.2,0]}><cylinderGeometry args={[0.68,0.68,0.12,8]} /><meshStandardMaterial color="#f2d078" /></mesh><mesh position={[0,1.3,0]}><cylinderGeometry args={[0.45,0.45,0.06,8]} /><meshStandardMaterial color="#b9e3e8" /></mesh></group>
-    <group position={[16,0,-4]}><mesh position={[0,0.5,0]}><boxGeometry args={[1.6,1,1.6]} /><meshStandardMaterial color="#bd824b" /></mesh><mesh position={[0,1.1,0]}><coneGeometry args={[1.35,1.1,4]} /><meshStandardMaterial color="#c95845" /></mesh></group>
-    <group position={[-1,0,17]}><mesh position={[0,1.35,0]} castShadow><cylinderGeometry args={[0.1,0.12,2.7,8]} /><meshStandardMaterial color="#9e663b" /></mesh><mesh position={[0,2.85,0]}><coneGeometry args={[0.58,0.6,8]} /><meshStandardMaterial color="#f3d678" /></mesh><mesh position={[0,3.35,0]}><coneGeometry args={[0.34,0.5,8]} /><meshStandardMaterial color="#fff0b2" /></mesh></group>
+    {[[ -58, -20, 1.1],[-53, 34, 0.9],[-42, 54, 1.15],[-10, -58, 0.9],[18, -60, 1.05],[52, -28, 1.2],[57, 8, 0.95],[44, 46, 1.1],[0, 59, 0.95],[-60, 5, 1.1],[32, 58, 0.8]].map(([x,z,s],i) => <group key={i}><Tree position={[x, 0, z]} scale={s} /></group>)}
+    {[[ -44, -42],[-20, 57],[45, 42],[61, -12],[-62, 21],[24, -60]].map(([x,z],i) => <group key={i}><Rock position={[x, 0.2, z]} scale={0.8 + (i % 3) * 0.2} /></group>)}
+    <group position={[-53, 0, -2]}><mesh position={[0, 0.55, 0]}><cylinderGeometry args={[0.65,0.75,1.1,8]} /><meshStandardMaterial color="#d89b45" /></mesh><mesh position={[0,1.2,0]}><cylinderGeometry args={[0.68,0.68,0.12,8]} /><meshStandardMaterial color="#f2d078" /></mesh><mesh position={[0,1.3,0]}><cylinderGeometry args={[0.45,0.45,0.06,8]} /><meshStandardMaterial color="#b9e3e8" /></mesh></group>
+    <group position={[54,0,-2]}><mesh position={[0,0.5,0]}><boxGeometry args={[1.6,1,1.6]} /><meshStandardMaterial color="#bd824b" /></mesh><mesh position={[0,1.1,0]}><coneGeometry args={[1.35,1.1,4]} /><meshStandardMaterial color="#c95845" /></mesh></group>
+    <group position={[-1,0,-57]}><mesh position={[0,1.35,0]} castShadow><cylinderGeometry args={[0.1,0.12,2.7,8]} /><meshStandardMaterial color="#9e663b" /></mesh><mesh position={[0,2.85,0]}><coneGeometry args={[0.58,0.6,8]} /><meshStandardMaterial color="#f3d678" /></mesh><mesh position={[0,3.35,0]}><coneGeometry args={[0.34,0.5,8]} /><meshStandardMaterial color="#fff0b2" /></mesh></group>
   </group>;
 }
 
@@ -210,7 +210,7 @@ function PlacementLayer({ suppressAnnotations }: { suppressAnnotations: boolean 
   const [ghost,setGhost] = useState<{x:number;y:number}|null>(null);
   useEffect(() => { if (suppressAnnotations) setGhost(null); }, [suppressAnnotations]);
   const validTile=(x:number,y:number)=>isPlacementValid(buildings,x,y,placing ?? 'git_base');
-  const toCell=(e:ThreeEvent<PointerEvent>)=>{const gx=Math.round(e.point.x/TILE+OFFSET);const gy=Math.round(e.point.z/TILE+OFFSET);return gx>=0&&gy>=0&&gx<GRID_SIZE&&gy<GRID_SIZE?{x:gx,y:gy}:null;};
+  const toCell=(e:{point:THREE.Vector3})=>{const gx=Math.round(e.point.x/TILE+OFFSET);const gy=Math.round(e.point.z/TILE+OFFSET);return gx>=0&&gy>=0&&gx<GRID_SIZE&&gy<GRID_SIZE?{x:gx,y:gy}:null;};
   const valid=ghost&&validTile(ghost.x,ghost.y);
   const handleMove = (event: ThreeEvent<PointerEvent>) => {
     if (!placing) return;
@@ -249,16 +249,20 @@ function CameraRig() {
       observed.current = requested;
       animating.current = true;
     }
-    if (!animating.current || !controls.current) return;
+    if (!controls.current) return;
+    if (!animating.current) {
+      controls.current.target.clampLength(0, 62);
+      return;
+    }
     camera.position.lerp(focusPosition, 0.1);
     controls.current.target.lerp(FOCUS_TARGET, 0.1);
     controls.current.update();
     if (camera.position.distanceToSquared(focusPosition) < 0.04) animating.current = false;
   });
 
-  return <OrbitControls ref={controls} makeDefault target={HOME_TARGET} enablePan enableDamping dampingFactor={0.08} minDistance={24} maxDistance={76} minPolarAngle={0.38} maxPolarAngle={Math.PI/2.25} maxTargetRadius={46} />;
+  return <OrbitControls ref={controls} makeDefault target={HOME_TARGET} enablePan enableDamping dampingFactor={0.08} minDistance={30} maxDistance={104} minPolarAngle={0.38} maxPolarAngle={Math.PI/2.25} />;
 }
 
 export function GameCanvas({ suppressAnnotations = false }: { suppressAnnotations?: boolean }) {
-  return <Canvas shadows dpr={[1,1.35]} camera={{position:[25,31,27],fov:42,near:0.1,far:250}} onPointerMissed={()=>useGame.getState().select(null)}><Scene suppressAnnotations={suppressAnnotations}/></Canvas>;
+  return <Canvas shadows dpr={[1,1.35]} camera={{position:[40,54,42],fov:42,near:0.1,far:320}} onPointerMissed={()=>useGame.getState().select(null)}><Scene suppressAnnotations={suppressAnnotations}/></Canvas>;
 }

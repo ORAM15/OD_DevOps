@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { doc, getDoc, increment, runTransaction, setDoc } from 'firebase/firestore';
-import { BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CROPS, EXPEDITION_RULES, FARM_RULES, INITIAL_ELIXIR, INITIAL_GOLD, PROCESSING_RECIPES, PRODUCTION_SAVE_INTERVAL_MS, SCOUT, VILLAGE_ORDERS, type BuildingId, type ChapterId, type CropId, type OrderId, type ProcessedGoodId } from '@/src/game/content/definitions';
-import { calculateProduction, evaluateExpedition, settleExpedition, type ExpeditionSummary } from '@/src/game/state/activities';
+import { BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CROPS, DAILY_MISSIONS, EXPEDITION_RULES, FARM_RULES, INITIAL_ELIXIR, INITIAL_GOLD, PROCESSING_RECIPES, PRODUCTION_SAVE_INTERVAL_MS, SCOUT, VILLAGE_ORDERS, type BuildingId, type ChapterId, type CropId, type DailyMissionId, type OrderId, type ProcessedGoodId } from '@/src/game/content/definitions';
+import { calculateProduction, evaluateExpedition, settleExpedition, utcDayKey, type ExpeditionSummary } from '@/src/game/state/activities';
 
 // ---- Vertical Slice #1 domain --------------------------------------------
 // Isolated from the legacy UserStats schema: persisted under slice1_players/{uid}.
@@ -65,7 +65,10 @@ export type GuideStep =
   | 'cicdComplete'
   | 'dockerNext';
 
-export const GRID_SIZE = 12;
+export const GRID_SIZE = 17;
+export const WORLD_TILE_SIZE = 4;
+export const LEGACY_GRID_SIZE = 12;
+export const LEGACY_GRID_OFFSET = Math.floor((GRID_SIZE - LEGACY_GRID_SIZE) / 2);
 export const GIT_CONSTRUCTION_MS = 15000;
 export const GIT_MISSION_REWARD = 250;
 export const CICD_COST = 200;
@@ -73,7 +76,7 @@ export const CICD_CONSTRUCTION_MS = 20000;
 export const CICD_MISSION_REWARD = 300;
 export const INITIAL_BUILDPOWER = 500;
 export const GIT_COST = BUILDING_CATALOG.git_base.buildPowerCost;
-export const SAVE_SCHEMA_VERSION = 5;
+export const SAVE_SCHEMA_VERSION = 6;
 const LOCAL_SAVE_KEY = 'clashing-devtools-village-v1';
 const initRequests = new Map<string, Promise<void>>();
 const persistQueues = new Map<string, Promise<void>>();
@@ -86,6 +89,44 @@ function emptyChapterProgress(): ChapterProgress {
 
 function initialChapterProgress(): Record<ChapterId, ChapterProgress> {
   return { git: emptyChapterProgress(), cicd: emptyChapterProgress(), docker: emptyChapterProgress() };
+}
+
+function emptyDailyMissionProgress(): Record<DailyMissionId, number> {
+  return { harvest_crops: 0, fulfill_order: 0, finish_construction: 0 };
+}
+
+type DailyMissionState = Pick<PersistShape, 'dailyMissionDay' | 'dailyMissionProgress' | 'dailyMissionClaimed'>;
+
+function dailyMissionStateFor(state: DailyMissionState, now: number): DailyMissionState {
+  const day = utcDayKey(now);
+  if (state.dailyMissionDay === day) {
+    return { dailyMissionDay: day, dailyMissionProgress: state.dailyMissionProgress, dailyMissionClaimed: state.dailyMissionClaimed };
+  }
+  return { dailyMissionDay: day, dailyMissionProgress: emptyDailyMissionProgress(), dailyMissionClaimed: [] };
+}
+
+function recordDailyMissionEvent(state: DailyMissionState, missionId: DailyMissionId, amount: number, now: number): DailyMissionState {
+  const today = dailyMissionStateFor(state, now);
+  const target = DAILY_MISSIONS[missionId].target;
+  return {
+    ...today,
+    dailyMissionProgress: {
+      ...today.dailyMissionProgress,
+      [missionId]: Math.min(target, today.dailyMissionProgress[missionId] + amount),
+    },
+  };
+}
+
+function dailyMissionReward(s: PersistShape, missionId: DailyMissionId, now: number): Pick<PersistShape, 'buildPower' | 'gold' | 'elixir' | 'xp' | 'lastProductionAt'> {
+  const reward = DAILY_MISSIONS[missionId].reward;
+  const production = calculateProduction(s.buildings, s.gold, s.elixir, s.lastProductionAt, now);
+  return {
+    buildPower: s.buildPower + reward.buildPower,
+    gold: Math.min(production.caps.gold, production.gold + reward.gold),
+    elixir: production.elixir,
+    xp: s.xp + reward.xp,
+    lastProductionAt: now,
+  };
 }
 
 export interface PersistShape {
@@ -117,6 +158,9 @@ export interface PersistShape {
   processingJob: ProcessingJob | null;
   cropHarvests: number;
   ordersFulfilled: Record<OrderId, number>;
+  dailyMissionDay: string;
+  dailyMissionProgress: Record<DailyMissionId, number>;
+  dailyMissionClaimed: DailyMissionId[];
 }
 
 interface SliceState extends PersistShape {
@@ -145,6 +189,7 @@ interface SliceState extends PersistShape {
   placeBuilding: (gridX: number, gridY: number) => void;
   claimGitMission: () => Promise<boolean>;
   claimCicdMission: () => Promise<boolean>;
+  claimDailyMission: (missionId: DailyMissionId, now?: number) => Promise<boolean>;
   markLessonSection: (chapter: ChapterId, sectionId: string) => boolean;
   completeChallengeStep: (chapter: ChapterId, choiceId: string) => string;
   answerQuiz: (chapter: ChapterId, questionId: string, answerId: string) => void;
@@ -173,8 +218,7 @@ export type ExpeditionActionResult =
   | { status: 'victory' | 'defeat'; summary: ExpeditionSummary }
   | { status: 'blocked'; message: string };
 
-function makeInitial(): PersistShape {
-  const now = Date.now();
+function makeInitial(now = Date.now()): PersistShape {
   return {
     schemaVersion: SAVE_SCHEMA_VERSION,
     buildPower: INITIAL_BUILDPOWER,
@@ -186,8 +230,8 @@ function makeInitial(): PersistShape {
       {
         id: 'main-repository',
         type: 'townhall',
-        gridX: 6,
-        gridY: 6,
+        gridX: Math.floor(GRID_SIZE / 2),
+        gridY: Math.floor(GRID_SIZE / 2),
         level: 1,
         status: 'active',
         underConstructionUntil: null,
@@ -215,6 +259,9 @@ function makeInitial(): PersistShape {
     processingJob: null,
     cropHarvests: 0,
     ordersFulfilled: { wheat_dispatch: 0, berry_basket: 0, flour_delivery: 0, jam_delivery: 0, tonic_delivery: 0 },
+    dailyMissionDay: utcDayKey(now),
+    dailyMissionProgress: emptyDailyMissionProgress(),
+    dailyMissionClaimed: [],
   };
 }
 
@@ -248,12 +295,32 @@ function serialize(s: SliceState): PersistShape {
     processingJob: s.processingJob,
     cropHarvests: s.cropHarvests,
     ordersFulfilled: s.ordersFulfilled,
+    dailyMissionDay: s.dailyMissionDay,
+    dailyMissionProgress: s.dailyMissionProgress,
+    dailyMissionClaimed: s.dailyMissionClaimed,
   };
+}
+
+function migrateLegacyBuildings(value: unknown, schemaVersion: number | undefined, fallback: SliceBuilding[]): SliceBuilding[] {
+  const saved = Array.isArray(value) ? value as SliceBuilding[] : fallback;
+  if ((schemaVersion ?? 0) >= SAVE_SCHEMA_VERSION) return saved;
+  return saved.map((building) => {
+    if (!building || !Number.isInteger(building.gridX) || !Number.isInteger(building.gridY)) return building;
+    if (building.type === 'townhall') {
+      return { ...building, gridX: Math.floor(GRID_SIZE / 2), gridY: Math.floor(GRID_SIZE / 2) };
+    }
+    const isLegacyCoordinate = building.gridX >= 0 && building.gridY >= 0
+      && building.gridX < LEGACY_GRID_SIZE && building.gridY < LEGACY_GRID_SIZE;
+    return isLegacyCoordinate
+      ? { ...building, gridX: building.gridX + LEGACY_GRID_OFFSET, gridY: building.gridY + LEGACY_GRID_OFFSET }
+      : building;
+  });
 }
 
 function normalizeBuildings(value: unknown, fallback: SliceBuilding[]): SliceBuilding[] {
   const saved = Array.isArray(value) ? value as SliceBuilding[] : fallback;
-  const valid = saved.filter((building) => building && (building.type === 'townhall' || building.type in BUILDING_CATALOG));
+  const valid = saved.filter((building) => building && (building.type === 'townhall' || building.type in BUILDING_CATALOG)
+    && Number.isFinite(building.gridX) && Number.isFinite(building.gridY));
   const headquarters = valid.find((building) => building.type === 'townhall') ?? fallback[0];
   const otherBuildings = valid.filter((building) => building.type !== 'townhall');
   const level = Number.isFinite(headquarters.level) ? Math.max(1, Math.floor(headquarters.level)) : 1;
@@ -288,6 +355,7 @@ function normalizeChapterProgress(value: unknown): Record<ChapterId, ChapterProg
 
 export function normalizeSave(value: Partial<PersistShape> | undefined, fallback = makeInitial()): PersistShape {
   const source = value ?? {};
+  const migratedBuildings = migrateLegacyBuildings(source.buildings, source.schemaVersion, fallback.buildings);
   const numberOr = (candidate: unknown, defaultValue: number) => Number.isFinite(candidate) ? Math.max(0, candidate as number) : defaultValue;
   const normalizeCounts = <T extends string>(candidate: unknown, keys: readonly T[], defaults: Record<T, number>, max: number): Record<T, number> => {
     const saved = candidate && typeof candidate === 'object' ? candidate as Partial<Record<T, unknown>> : undefined;
@@ -296,6 +364,13 @@ export function normalizeSave(value: Partial<PersistShape> | undefined, fallback
   const cropIds = Object.keys(CROPS) as CropId[];
   const productIds = Object.keys(PROCESSING_RECIPES) as ProcessedGoodId[];
   const orderIds = Object.keys(VILLAGE_ORDERS) as OrderId[];
+  const dailyMissionIds = Object.keys(DAILY_MISSIONS) as DailyMissionId[];
+  const today = fallback.dailyMissionDay;
+  const savedDailyMissionProgress = normalizeCounts(source.dailyMissionDay === today ? source.dailyMissionProgress : undefined, dailyMissionIds, emptyDailyMissionProgress(), Number.MAX_SAFE_INTEGER);
+  const dailyMissionProgress = Object.fromEntries(dailyMissionIds.map((id) => [id, Math.min(DAILY_MISSIONS[id].target, savedDailyMissionProgress[id])])) as Record<DailyMissionId, number>;
+  const dailyMissionClaimed = source.dailyMissionDay === today && Array.isArray(source.dailyMissionClaimed)
+    ? [...new Set(source.dailyMissionClaimed.filter((id): id is DailyMissionId => typeof id === 'string' && id in DAILY_MISSIONS))]
+    : [];
   const savedPlots = Array.isArray(source.farmPlots) ? source.farmPlots : fallback.farmPlots;
   const farmPlots: Array<FarmPlot | null> = Array.from({ length: FARM_RULES.plotCount }, (_, index) => {
     const plot = savedPlots[index] as Partial<FarmPlot> | null | undefined;
@@ -332,7 +407,7 @@ export function normalizeSave(value: Partial<PersistShape> | undefined, fallback
     elixir: numberOr(source.elixir, fallback.elixir),
     lastProductionAt: numberOr(source.lastProductionAt, fallback.lastProductionAt),
     xp: numberOr(source.xp, fallback.xp),
-    buildings: normalizeBuildings(source.buildings, fallback.buildings),
+    buildings: normalizeBuildings(migratedBuildings, fallback.buildings),
     missionGitComplete: Boolean(source.missionGitComplete ?? fallback.missionGitComplete),
     missionGitClaimed: Boolean(source.missionGitClaimed ?? fallback.missionGitClaimed),
     techCiCdRevealed: Boolean(source.techCiCdRevealed ?? fallback.techCiCdRevealed),
@@ -358,6 +433,9 @@ export function normalizeSave(value: Partial<PersistShape> | undefined, fallback
     processingJob,
     cropHarvests: Math.floor(numberOr(source.cropHarvests, fallback.cropHarvests)),
     ordersFulfilled: normalizeCounts(source.ordersFulfilled, orderIds, fallback.ordersFulfilled, Number.MAX_SAFE_INTEGER),
+    dailyMissionDay: today,
+    dailyMissionProgress,
+    dailyMissionClaimed,
   };
 }
 
@@ -393,9 +471,14 @@ export function isPlacementValid(
   type: SliceBuildingType = 'git_base',
 ): boolean {
   if (!Number.isInteger(gridX) || !Number.isInteger(gridY) || gridX < 0 || gridY < 0 || gridX >= GRID_SIZE || gridY >= GRID_SIZE) return false;
+  const mapHalfExtent = GRID_SIZE * WORLD_TILE_SIZE / 2;
+  const worldX = (gridX - (GRID_SIZE - 1) / 2) * WORLD_TILE_SIZE;
+  const worldZ = (gridY - (GRID_SIZE - 1) / 2) * WORLD_TILE_SIZE;
+  const footprint = buildingClearance(type) / 2;
+  if (Math.abs(worldX) + footprint > mapHalfExtent || Math.abs(worldZ) + footprint > mapHalfExtent) return false;
   return buildings.every((building) => {
-    const dx = (building.gridX - gridX) * 4;
-    const dz = (building.gridY - gridY) * 4;
+    const dx = (building.gridX - gridX) * WORLD_TILE_SIZE;
+    const dz = (building.gridY - gridY) * WORLD_TILE_SIZE;
     const clearance = Math.max(buildingClearance(building.type), buildingClearance(type));
     return dx * dx + dz * dz >= clearance * clearance;
   });
@@ -556,6 +639,8 @@ export const useGame = create<SliceState>((set, get) => ({
     initRequests.clear();
     const saved = readLocalSave();
     set({ userId: null, localMode: true, loaded: true, placing: null, selectedId: null, claimPending: false, actionPending: false, ...saved });
+    // Persist schema upgrades immediately so local migrations are only committed once.
+    writeLocalSave(get());
     lastProductionPersistAt = Date.now();
     get().tick();
   },
@@ -803,6 +888,119 @@ export const useGame = create<SliceState>((set, get) => ({
       missionCicdClaimed: true,
       buildPower: state.buildPower + CICD_MISSION_REWARD,
       guideStep: 'dockerNext',
+    });
+    get().persist();
+    return true;
+  },
+
+  claimDailyMission: async (missionId, now = Date.now()) => {
+    if (!(missionId in DAILY_MISSIONS)) return false;
+    const state = get();
+    if (state.claimPending || state.actionPending) return false;
+    const mission = DAILY_MISSIONS[missionId];
+    const daily = dailyMissionStateFor(state, now);
+    if (daily.dailyMissionProgress[missionId] < mission.target || daily.dailyMissionClaimed.includes(missionId)) return false;
+    set({ claimPending: true });
+
+    if (!state.localMode && state.userId) {
+      const userId = state.userId;
+      try {
+        await (persistQueues.get(userId) ?? Promise.resolve()).catch(() => undefined);
+        if (get().localMode || get().userId !== userId) {
+          const current = dailyMissionStateFor(get(), now);
+          if (current.dailyMissionProgress[missionId] < mission.target || current.dailyMissionClaimed.includes(missionId)) {
+            set({ claimPending: false });
+            return false;
+          }
+          const dailyMissionClaimed = [...current.dailyMissionClaimed, missionId];
+          const reward = dailyMissionReward(get(), missionId, now);
+          set({
+            claimPending: false,
+            ...current,
+            dailyMissionClaimed,
+            ...reward,
+          });
+          get().persist();
+          return true;
+        }
+        const { db } = await import('@/src/lib/firebase');
+        const ref = doc(db, 'slice1_players', userId);
+        const result = await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) return { status: 'not-ready' as const };
+          const remote = snapshot.data() as Partial<PersistShape>;
+          const remoteState = normalizeSave(remote, makeInitial(now));
+          const remoteDaily = dailyMissionStateFor(remoteState, now);
+          if (remoteDaily.dailyMissionClaimed.includes(missionId)) return { status: 'already-claimed' as const, remoteState, remoteDaily };
+          if (remoteDaily.dailyMissionProgress[missionId] < mission.target) return { status: 'not-ready' as const };
+          const dailyMissionClaimed = [...remoteDaily.dailyMissionClaimed, missionId];
+          const dailyMissionProgress = remoteDaily.dailyMissionProgress;
+          const reward = dailyMissionReward(remoteState, missionId, now);
+          transaction.update(ref, {
+            dailyMissionDay: remoteDaily.dailyMissionDay,
+            dailyMissionProgress,
+            dailyMissionClaimed,
+            ...reward,
+          });
+          return {
+            status: 'awarded' as const,
+            dailyMissionDay: remoteDaily.dailyMissionDay,
+            dailyMissionProgress,
+            dailyMissionClaimed,
+            ...reward,
+          };
+        });
+        if (result.status === 'not-ready') {
+          set({ claimPending: false });
+          return false;
+        }
+        if (result.status === 'already-claimed') {
+          set({
+            claimPending: false,
+            dailyMissionDay: result.remoteDaily.dailyMissionDay,
+            dailyMissionProgress: result.remoteDaily.dailyMissionProgress,
+            dailyMissionClaimed: result.remoteDaily.dailyMissionClaimed,
+          });
+          return false;
+        }
+        set({
+          claimPending: false,
+          dailyMissionDay: result.dailyMissionDay,
+          dailyMissionProgress: result.dailyMissionProgress,
+          dailyMissionClaimed: result.dailyMissionClaimed,
+          buildPower: result.buildPower,
+          gold: result.gold,
+          xp: result.xp,
+          lastProductionAt: result.lastProductionAt,
+        });
+        return true;
+      } catch (error) {
+        console.warn('Daily mission reward could not be saved yet.', error);
+        set({ userId: null, localMode: true, claimPending: false });
+        const current = dailyMissionStateFor(get(), now);
+        if (current.dailyMissionProgress[missionId] < mission.target || current.dailyMissionClaimed.includes(missionId)) return false;
+        const reward = dailyMissionReward(get(), missionId, now);
+        set({
+          ...current,
+          dailyMissionClaimed: [...current.dailyMissionClaimed, missionId],
+          ...reward,
+        });
+        get().persist();
+        return true;
+      }
+    }
+
+    const current = dailyMissionStateFor(get(), now);
+    if (current.dailyMissionProgress[missionId] < mission.target || current.dailyMissionClaimed.includes(missionId)) {
+      set({ claimPending: false });
+      return false;
+    }
+    const reward = dailyMissionReward(get(), missionId, now);
+    set({
+      claimPending: false,
+      ...current,
+      dailyMissionClaimed: [...current.dailyMissionClaimed, missionId],
+      ...reward,
     });
     get().persist();
     return true;
@@ -1164,11 +1362,13 @@ export const useGame = create<SliceState>((set, get) => ({
     if (inventoryCount + crop.yield > FARM_RULES.cropCapacity) return `Crop storage is full (${FARM_RULES.cropCapacity}). Sell or deliver crops before harvesting.`;
     const farmPlots = [...state.farmPlots];
     farmPlots[plotIndex] = null;
+    const dailyMission = recordDailyMissionEvent(state, 'harvest_crops', 1, now);
     set({
       farmPlots,
       cropSeeds: { ...state.cropSeeds, [plot.cropId]: Math.min(FARM_RULES.maxSeedsPerCrop, state.cropSeeds[plot.cropId] + crop.seedReturn) },
       cropInventory: { ...state.cropInventory, [plot.cropId]: state.cropInventory[plot.cropId] + crop.yield },
       cropHarvests: state.cropHarvests + 1,
+      ...dailyMission,
     });
     get().persist();
     return `Harvested ${crop.yield} ${crop.name.toLowerCase()} and returned ${crop.seedReturn} seed.`;
@@ -1261,6 +1461,7 @@ export const useGame = create<SliceState>((set, get) => ({
     const processedInventory = { ...state.processedInventory };
     for (const [cropId, amount] of Object.entries(order.cropRequirements) as Array<[CropId, number]>) cropInventory[cropId] -= amount;
     for (const [goodId, amount] of Object.entries(order.productRequirements) as Array<[ProcessedGoodId, number]>) processedInventory[goodId] -= amount;
+    const dailyMission = recordDailyMissionEvent(state, 'fulfill_order', 1, now);
     set({
       cropInventory,
       processedInventory,
@@ -1268,6 +1469,7 @@ export const useGame = create<SliceState>((set, get) => ({
       gold: state.gold + goldReward,
       xp: state.xp + order.reward.xp,
       ordersFulfilled: { ...state.ordersFulfilled, [orderId]: state.ordersFulfilled[orderId] + 1 },
+      ...dailyMission,
     });
     get().persist();
     return `Order fulfilled: +${order.reward.buildPower} BuildPower, +${goldReward} Gold, +${order.reward.xp} XP.`;
@@ -1299,6 +1501,11 @@ export const useGame = create<SliceState>((set, get) => ({
   tick: (now = Date.now()) => {
     const s = get();
     let changed = false;
+    const newlyConstructed = s.buildings.filter((building) => building.status === 'constructing' && building.underConstructionUntil && now >= building.underConstructionUntil).length;
+    const daily = newlyConstructed
+      ? recordDailyMissionEvent(s, 'finish_construction', newlyConstructed, now)
+      : dailyMissionStateFor(s, now);
+    const dailyMissionChanged = daily.dailyMissionDay !== s.dailyMissionDay || newlyConstructed > 0;
     const buildings = s.buildings.map((b) => {
       if (b.status === 'constructing' && b.underConstructionUntil && now >= b.underConstructionUntil) {
         changed = true;
@@ -1307,6 +1514,7 @@ export const useGame = create<SliceState>((set, get) => ({
       return b;
     });
     const patch: Partial<SliceState> = {};
+    if (dailyMissionChanged) Object.assign(patch, daily);
     if (s.scoutTrainingUntil !== null && now >= s.scoutTrainingUntil) {
       patch.scouts = Math.min(SCOUT.capacity, s.scouts + 1);
       patch.scoutTrainingUntil = null;
@@ -1330,7 +1538,7 @@ export const useGame = create<SliceState>((set, get) => ({
       patch.missionCicdComplete = true;
       if (s.guideStep === 'cicdConstructing') patch.guideStep = 'cicdComplete';
     }
-    const shouldPersist = changed || now - lastProductionPersistAt >= PRODUCTION_SAVE_INTERVAL_MS;
+    const shouldPersist = changed || dailyMissionChanged || now - lastProductionPersistAt >= PRODUCTION_SAVE_INTERVAL_MS;
     if (Object.keys(patch).length > 0) set(patch as SliceState);
     if (shouldPersist) {
       lastProductionPersistAt = now;

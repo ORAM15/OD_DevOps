@@ -1,7 +1,32 @@
 # Validation Record
 
-## CP-0.1 Baseline Validation
-- **Dependency Installation:** PASS (`npm ci`)
-- **Type-Check:** PASS (`npm run lint` -> `tsc --noEmit`)
-- **Build:** PASS (`npm run build` -> `vite build`)
-- **Test:** NOT AVAILABLE (No test command found in `package.json`)
+Date: 2 November 2026 (local client date)
+
+## Baseline before CR-2026-11-02
+
+| Command | Result | Evidence |
+|---|---|---|
+| `npm run lint` | PASS | `tsc --noEmit` exited successfully. |
+| `npm test` | PASS | 20 tests passed, 0 failed. |
+| `npm run build` | PASS | Vite built successfully; the main JavaScript chunk was 1,724.70 kB. |
+
+## CR-2026-11-02 implementation
+
+| Check | Result | Evidence |
+|---|---|---|
+| `npm ci` | PASS | 325 packages installed from the lockfile; npm reported 0 vulnerabilities. |
+| `npm run lint` | PASS | TypeScript check exited successfully. |
+| `npm test` | PASS | 25 tests passed, 0 failed. Includes schema-v5 migration, one-time local migration persistence, 17 by 17 placement bounds, production/farming/progression, daily mission progress and once-only claims with UTC reset, and deterministic pipeline state. |
+| `npm run build` | PASS | Vite and compiled production server succeeded. The main JavaScript chunk is 1,956.34 kB (523.72 kB gzip), above Vite's 500 kB advisory threshold. |
+| `npm audit` | PASS | 0 known vulnerabilities after compatible dependency updates and overrides. |
+| Development HTTP smoke | PASS | `/healthz`, `/`, and the transformed active `GameUI.tsx` module returned HTTP 200; the daily mission panel is present. |
+| Production HTTP smoke | PASS | `/healthz`, `/`, and generated JavaScript returned HTTP 200; a pipeline simulation with a configured tests-stage failure returned the expected failed state. |
+| Built asset secret scan | PASS | No `GEMINI_API_KEY` or `sk-gemini` strings in `dist/`. |
+| Browser walkthrough | NOT RUN | The in-app browser runtime failed before connecting: `failed to write kernel assets: The system cannot find the path specified.` No visual or small-screen acceptance is claimed. |
+| Docker image/Compose | NOT RUN | Docker CLI is installed, but the Docker Desktop Linux engine pipe is unavailable, so Compose could not connect to the daemon. |
+| Firestore rules emulator | NOT RUN | No emulator project is configured in this repository. Owner rules are implemented but not emulator-tested. |
+| Jenkins pipeline | NOT RUN | No Jenkins agent or job is configured. |
+
+## Remaining validation
+
+Complete the visual walkthrough at desktop and mobile widths when the browser runtime is available. Run the Docker build with an active Docker daemon, deploy and test the Firestore rules in an emulator/project, and run the Jenkinsfile on a configured Jenkins agent. Review the reported JavaScript chunk size before calling the presentation/performance work complete.
