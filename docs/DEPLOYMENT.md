@@ -22,6 +22,6 @@ npx --yes firebase-tools@15.34.2 emulators:exec --config firebase.json --project
 
 ## Jenkins
 
-Create a Pipeline job connected to this repository so `checkout scm` resolves the job's SCM. Provide Node.js 22 and npm on the agent. Docker image construction is skipped when the agent has no Docker CLI. If a staging test service is deployed independently, configure `STAGING_HEALTH_URL`; Jenkins will make an actual request to its `/healthz` endpoint. The pipeline does not deploy, run a security scan, or contact a real Jenkins service from the game.
+Create a Pipeline job connected to this repository so `checkout scm` resolves the job's SCM. Provide Node.js 22 and npm on the agent. The pipeline runs `npm audit --audit-level=low`; the Firestore emulator rules suite runs when Java is available. Docker image construction is skipped when the agent has no Docker CLI. If a staging test service is deployed independently, configure `STAGING_HEALTH_URL`; Jenkins will make an actual request to its `/healthz` endpoint. The pipeline does not deploy or contact a real Jenkins service from the game.
 
 No Jenkins job run has been verified for this repository.

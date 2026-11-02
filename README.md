@@ -48,7 +48,7 @@ The production image serves the Vite build from the Express server on port 3000,
 
 ## Jenkins
 
-The `Jenkinsfile` uses the job's SCM checkout, then runs `npm ci`, type checking, tests, and the production build. It builds a Docker image when Docker is available on the agent. Set `STAGING_HEALTH_URL` to a deployed test instance's base URL to enable a real HTTP health request; this pipeline does not deploy the application. No Jenkins execution has been recorded yet.
+The `Jenkinsfile` uses the job's SCM checkout, then runs `npm ci`, `npm audit`, type checking, unit tests, the production build, and (when Java is available) Firestore emulator rules tests. It builds a Docker image when Docker is available on the agent. Set `STAGING_HEALTH_URL` to a deployed test instance's base URL to enable a real HTTP health request; this pipeline does not deploy the application. No Jenkins execution has been recorded yet.
 
 ## Scope and status
 

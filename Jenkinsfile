@@ -25,6 +25,12 @@ pipeline {
             }
         }
 
+        stage('Dependency Audit') {
+            steps {
+                sh 'npm audit --audit-level=low'
+            }
+        }
+
         stage('Type Check') {
             steps {
                 sh 'npm run lint'
@@ -34,6 +40,17 @@ pipeline {
         stage('Tests') {
             steps {
                 sh 'npm test'
+            }
+        }
+
+        stage('Firestore Rules') {
+            when {
+                expression {
+                    sh(script: 'command -v java >/dev/null 2>&1', returnStatus: true) == 0
+                }
+            }
+            steps {
+                sh 'npx --yes firebase-tools@15.34.2 emulators:exec --config firebase.json --project demo-clashing-devtools --only firestore "npm run test:firestore"'
             }
         }
 
