@@ -9,4 +9,5 @@ export type GameOverlay =
   | { type: 'economy' }
   | { type: 'orchestration' }
   | { type: 'repository-network' }
+  | { type: 'docker-yard' }
   | null;

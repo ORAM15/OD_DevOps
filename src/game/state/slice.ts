@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 import { doc, getDoc, increment, runTransaction, setDoc } from 'firebase/firestore';
-import { BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CROPS, DAILY_MISSIONS, EXPEDITION_RULES, FARM_RULES, INITIAL_ELIXIR, INITIAL_GOLD, PROCESSING_RECIPES, PRODUCTION_SAVE_INTERVAL_MS, REPOSITORY_NETWORK, SCOUT, VILLAGE_ORDERS, type BuildingId, type ChapterId, type CropId, type DailyMissionId, type OrderId, type ProcessedGoodId, type RepositoryId } from '@/src/game/content/definitions';
+import { BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CONTAINER_IMAGES, CROPS, DAILY_MISSIONS, EXPEDITION_RULES, FARM_RULES, INITIAL_ELIXIR, INITIAL_GOLD, PROCESSING_RECIPES, PRODUCTION_SAVE_INTERVAL_MS, REPOSITORY_NETWORK, SCOUT, VILLAGE_ORDERS, type BuildingId, type ChapterId, type ContainerImageId, type CropId, type DailyMissionId, type OrderId, type ProcessedGoodId, type RepositoryId } from '@/src/game/content/definitions';
 import { calculateProduction, evaluateExpedition, settleExpedition, utcDayKey, type ExpeditionSummary } from '@/src/game/state/activities';
 import { REPOSITORY_FORK_DURATION_MS, type ActiveRepositoryFork } from '@/src/game/state/repositoryFork';
+import { CONTAINER_IMAGE_BUILD_MS, type ActiveContainerImageBuild } from '@/src/game/state/dockerLifecycle';
 
 // ---- Vertical Slice #1 domain --------------------------------------------
 // Isolated from the legacy UserStats schema: persisted under slice1_players/{uid}.
@@ -99,7 +100,7 @@ function initialChapterProgress(): Record<ChapterId, ChapterProgress> {
 }
 
 function emptyDailyMissionProgress(): Record<DailyMissionId, number> {
-  return { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0 };
+  return { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0, run_container: 0 };
 }
 
 type DailyMissionState = Pick<PersistShape, 'dailyMissionDay' | 'dailyMissionProgress' | 'dailyMissionClaimed'>;
@@ -208,6 +209,10 @@ export interface PersistShape {
   builderActivityLog: string[];
   activeRepositoryFork: ActiveRepositoryFork | null;
   forkedRepositories: RepositoryId[];
+  activeContainerImageBuild: ActiveContainerImageBuild | null;
+  containerImages: ContainerImageId[];
+  runningContainers: ContainerImageId[];
+  containerActivityLog: string[];
 }
 
 interface SliceState extends PersistShape {
@@ -241,6 +246,10 @@ interface SliceState extends PersistShape {
   setBuilderAiPriority: (priority: BuilderAiPriority) => void;
   startRepositoryFork: (repositoryId: RepositoryId, now?: number) => string;
   completeRepositoryFork: (repositoryId: RepositoryId, now?: number) => Promise<boolean>;
+  startContainerImageBuild: (imageId: ContainerImageId, now?: number) => string;
+  completeContainerImageBuild: (imageId: ContainerImageId, now?: number) => Promise<boolean>;
+  runContainer: (imageId: ContainerImageId, now?: number) => string;
+  stopContainer: (imageId: ContainerImageId) => string;
   markLessonSection: (chapter: ChapterId, sectionId: string) => boolean;
   completeChallengeStep: (chapter: ChapterId, choiceId: string) => string;
   answerQuiz: (chapter: ChapterId, questionId: string, answerId: string) => void;
@@ -319,6 +328,10 @@ function makeInitial(now = Date.now()): PersistShape {
     builderActivityLog: [],
     activeRepositoryFork: null,
     forkedRepositories: [],
+    activeContainerImageBuild: null,
+    containerImages: [],
+    runningContainers: [],
+    containerActivityLog: [],
   };
 }
 
@@ -361,6 +374,10 @@ function serialize(s: SliceState): PersistShape {
     builderActivityLog: s.builderActivityLog,
     activeRepositoryFork: s.activeRepositoryFork,
     forkedRepositories: s.forkedRepositories,
+    activeContainerImageBuild: s.activeContainerImageBuild,
+    containerImages: s.containerImages,
+    runningContainers: s.runningContainers,
+    containerActivityLog: s.containerActivityLog,
   };
 }
 
@@ -447,6 +464,7 @@ export function normalizeSave(value: Partial<PersistShape> | undefined, fallback
   const orderIds = Object.keys(VILLAGE_ORDERS) as OrderId[];
   const dailyMissionIds = Object.keys(DAILY_MISSIONS) as DailyMissionId[];
   const repositoryIds = Object.keys(REPOSITORY_NETWORK) as RepositoryId[];
+  const containerImageIds = Object.keys(CONTAINER_IMAGES) as ContainerImageId[];
   const today = fallback.dailyMissionDay;
   const savedDailyMissionProgress = normalizeCounts(source.dailyMissionDay === today ? source.dailyMissionProgress : undefined, dailyMissionIds, emptyDailyMissionProgress(), Number.MAX_SAFE_INTEGER);
   const dailyMissionProgress = Object.fromEntries(dailyMissionIds.map((id) => [id, Math.min(DAILY_MISSIONS[id].target, savedDailyMissionProgress[id])])) as Record<DailyMissionId, number>;
@@ -460,6 +478,18 @@ export function normalizeSave(value: Partial<PersistShape> | undefined, fallback
   const activeRepositoryFork: ActiveRepositoryFork | null = savedFork && typeof savedFork.repositoryId === 'string' && repositoryIds.includes(savedFork.repositoryId as RepositoryId)
     && Number.isFinite(savedFork.startedAt) && !forkedRepositories.includes(savedFork.repositoryId as RepositoryId)
     ? { repositoryId: savedFork.repositoryId as RepositoryId, startedAt: Math.max(0, savedFork.startedAt!) }
+    : null;
+  const containerImages = Array.isArray(source.containerImages)
+    ? [...new Set(source.containerImages.filter((id): id is ContainerImageId => typeof id === 'string' && id in CONTAINER_IMAGES))]
+    : [];
+  const runningContainers = Array.isArray(source.runningContainers)
+    ? [...new Set(source.runningContainers.filter((id): id is ContainerImageId => typeof id === 'string' && containerImages.includes(id as ContainerImageId)))]
+    : [];
+  const savedContainerBuild = source.activeContainerImageBuild as Partial<ActiveContainerImageBuild> | null | undefined;
+  const activeContainerImageBuild: ActiveContainerImageBuild | null = savedContainerBuild && typeof savedContainerBuild.imageId === 'string'
+    && containerImageIds.includes(savedContainerBuild.imageId as ContainerImageId) && Number.isFinite(savedContainerBuild.startedAt)
+    && !containerImages.includes(savedContainerBuild.imageId as ContainerImageId)
+    ? { imageId: savedContainerBuild.imageId as ContainerImageId, startedAt: Math.max(0, savedContainerBuild.startedAt!) }
     : null;
   const savedPlots = Array.isArray(source.farmPlots) ? source.farmPlots : fallback.farmPlots;
   const farmPlots: Array<FarmPlot | null> = Array.from({ length: FARM_RULES.plotCount }, (_, index) => {
@@ -536,6 +566,12 @@ export function normalizeSave(value: Partial<PersistShape> | undefined, fallback
       : fallback.builderActivityLog,
     activeRepositoryFork,
     forkedRepositories,
+    activeContainerImageBuild,
+    containerImages,
+    runningContainers,
+    containerActivityLog: Array.isArray(source.containerActivityLog)
+      ? source.containerActivityLog.filter((entry): entry is string => typeof entry === 'string').slice(-12)
+      : [],
   };
 }
 
@@ -728,8 +764,12 @@ export const useGame = create<SliceState>((set, get) => ({
         || !Array.isArray(data.builderActivityLog)
         || !Array.isArray(data.forkedRepositories)
         || data.activeRepositoryFork === undefined
+        || !Array.isArray(data.containerImages)
+        || !Array.isArray(data.runningContainers)
+        || !Array.isArray(data.containerActivityLog)
+        || data.activeContainerImageBuild === undefined
         || Boolean((data.dailyMissionDay || data.dailyMissionProgress || data.dailyMissionClaimed)
-          && (!data.dailyMissionDay || !data.dailyMissionProgress || typeof data.dailyMissionProgress.fork_repository !== 'number' || !Array.isArray(data.dailyMissionClaimed)))) {
+          && (!data.dailyMissionDay || !data.dailyMissionProgress || typeof data.dailyMissionProgress.run_container !== 'number' || !Array.isArray(data.dailyMissionClaimed)))) {
         await setDoc(ref, migrated, { merge: true });
       }
       if (generation !== initGeneration) return;
@@ -1734,6 +1774,116 @@ export const useGame = create<SliceState>((set, get) => ({
       }
     }
     return applyLocalFork();
+  },
+
+  startContainerImageBuild: (imageId, now = Date.now()) => {
+    if (!(imageId in CONTAINER_IMAGES)) return 'Select a supported training image.';
+    const state = get();
+    if (state.actionPending || state.claimPending) return 'Wait for the current village action to finish.';
+    const yard = state.buildings.find((building) => building.type === 'docker_yard');
+    if (!yard || yard.status !== 'active') return 'Finish building the Docker Yard before building training images.';
+    if (state.activeContainerImageBuild) return 'Finish the current simulated image build first.';
+    if (state.containerImages.includes(imageId)) return 'This training image is already in your simulated registry.';
+    const definition = CONTAINER_IMAGES[imageId];
+    if (state.buildPower < definition.buildPowerCost || state.gold < definition.goldCost) return `Image build costs ${definition.buildPowerCost} BuildPower and ${definition.goldCost} Gold.`;
+    const containerActivityLog = [...state.containerActivityLog, `Started simulated image build: ${definition.imageTag}.`].slice(-12);
+    set({
+      activeContainerImageBuild: { imageId, startedAt: now },
+      buildPower: state.buildPower - definition.buildPowerCost,
+      gold: state.gold - definition.goldCost,
+      containerActivityLog,
+    });
+    get().persist();
+    return `Simulated image build started for ${definition.imageTag}. No Docker daemon was contacted.`;
+  },
+
+  completeContainerImageBuild: async (imageId, now = Date.now()) => {
+    const state = get();
+    const active = state.activeContainerImageBuild;
+    if (!(imageId in CONTAINER_IMAGES) || state.actionPending || state.claimPending || !active || active.imageId !== imageId
+      || now - active.startedAt < CONTAINER_IMAGE_BUILD_MS || state.containerImages.includes(imageId)) return false;
+    const addCompletedImage = (current: SliceState) => {
+      const currentBuild = current.activeContainerImageBuild;
+      if (!currentBuild || currentBuild.imageId !== imageId || now - currentBuild.startedAt < CONTAINER_IMAGE_BUILD_MS || current.containerImages.includes(imageId)) return false;
+      set({
+        activeContainerImageBuild: null,
+        containerImages: [...current.containerImages, imageId],
+        containerActivityLog: [...current.containerActivityLog, `Completed simulated image build: ${CONTAINER_IMAGES[imageId].imageTag}.`].slice(-12),
+      });
+      get().persist();
+      return true;
+    };
+
+    if (!state.localMode && state.userId) {
+      const userId = state.userId;
+      set({ claimPending: true });
+      try {
+        await (persistQueues.get(userId) ?? Promise.resolve()).catch(() => undefined);
+        if (get().localMode || get().userId !== userId) {
+          set({ claimPending: false });
+          return addCompletedImage(get());
+        }
+        const { db } = await import('@/src/lib/firebase');
+        const ref = doc(db, 'slice1_players', userId);
+        const result = await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) return { status: 'not-ready' as const };
+          const remote = normalizeSave(snapshot.data() as Partial<PersistShape>, makeInitial(now));
+          if (remote.containerImages.includes(imageId)) return { status: 'already-built' as const, remote };
+          const remoteBuild = remote.activeContainerImageBuild;
+          if (!remoteBuild || remoteBuild.imageId !== imageId || now - remoteBuild.startedAt < CONTAINER_IMAGE_BUILD_MS) return { status: 'not-ready' as const };
+          const containerImages = [...remote.containerImages, imageId];
+          const containerActivityLog = [...remote.containerActivityLog, `Completed simulated image build: ${CONTAINER_IMAGES[imageId].imageTag}.`].slice(-12);
+          transaction.update(ref, { activeContainerImageBuild: null, containerImages, containerActivityLog });
+          return { status: 'completed' as const, containerImages, containerActivityLog };
+        });
+        if (result.status === 'not-ready') {
+          set({ claimPending: false });
+          return false;
+        }
+        if (result.status === 'already-built') {
+          set({ claimPending: false, activeContainerImageBuild: result.remote.activeContainerImageBuild, containerImages: result.remote.containerImages });
+          return false;
+        }
+        set({ claimPending: false, activeContainerImageBuild: null, containerImages: result.containerImages, containerActivityLog: result.containerActivityLog });
+        return true;
+      } catch (error) {
+        console.warn('The simulated image build could not be confirmed in the cloud save.', error);
+        set({ claimPending: false });
+        return false;
+      }
+    }
+    return addCompletedImage(get());
+  },
+
+  runContainer: (imageId, now = Date.now()) => {
+    if (!(imageId in CONTAINER_IMAGES)) return 'Select a supported training image.';
+    const state = get();
+    if (state.actionPending || state.claimPending) return 'Wait for the current village action to finish.';
+    if (!state.containerImages.includes(imageId)) return 'Build this training image before running a container.';
+    if (state.runningContainers.includes(imageId)) return 'This simulated container is already running.';
+    const yard = state.buildings.find((building) => building.type === 'docker_yard');
+    if (!yard || yard.status !== 'active') return 'The Docker Yard must be active to run this training container.';
+    const daily = recordDailyMissionEvent(state, 'run_container', 1, now);
+    set({
+      runningContainers: [...state.runningContainers, imageId],
+      containerActivityLog: [...state.containerActivityLog, `Started simulated container from ${CONTAINER_IMAGES[imageId].imageTag} on ${CONTAINER_IMAGES[imageId].portMapping}.`].slice(-12),
+      ...daily,
+    });
+    get().persist();
+    return `${CONTAINER_IMAGES[imageId].name} container is running in the game simulation.`;
+  },
+
+  stopContainer: (imageId) => {
+    if (!(imageId in CONTAINER_IMAGES)) return 'Select a supported training image.';
+    const state = get();
+    if (!state.runningContainers.includes(imageId)) return 'This simulated container is not running.';
+    set({
+      runningContainers: state.runningContainers.filter((id) => id !== imageId),
+      containerActivityLog: [...state.containerActivityLog, `Stopped simulated container from ${CONTAINER_IMAGES[imageId].imageTag}.`].slice(-12),
+    });
+    get().persist();
+    return `${CONTAINER_IMAGES[imageId].name} container stopped.`;
   },
 
   select: (id) => set({ selectedId: id }),

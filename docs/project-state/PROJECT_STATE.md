@@ -20,4 +20,4 @@
 
 ## Current validation state
 
-`npm ci`, `npm run lint`, `npm test` (30 tests), `npm run build`, and `npm audit` pass. Development and production HTTP smoke checks pass. Browser walkthrough, Docker daemon build, Firestore emulator verification, and Jenkins execution remain unverified. The main JavaScript chunk remains above Vite's advisory size threshold. See `VALIDATION_RECORD.md` for evidence and `docs/FEATURES.md` for remaining feature gaps.
+`npm ci`, `npm run lint`, `npm test` (32 tests), `npm run build`, and `npm audit` pass. Development and production HTTP smoke checks pass, including Docker Yard UI delivery from the production bundle. Browser walkthrough, Docker daemon build, Firestore emulator verification, and Jenkins execution remain unverified. Clan membership and the Data/Containers resource economy remain incomplete. The main JavaScript chunk remains above Vite's advisory size threshold. See `VALIDATION_RECORD.md` for evidence and `docs/FEATURES.md` for remaining feature gaps.

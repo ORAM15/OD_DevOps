@@ -4,6 +4,7 @@ import { evaluateExpedition, calculateProduction, resolveExpedition, settleExped
 import { BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CROPS, EXPEDITION_RULES, FARM_RULES, PROCESSING_RECIPES } from '../content/definitions';
 import { chooseBuilderAiUpgrade, isPlacementValid, normalizeSave, SAVE_SCHEMA_VERSION, useGame } from './slice';
 import { REPOSITORY_FORK_DURATION_MS } from './repositoryFork';
+import { CONTAINER_IMAGE_BUILD_MS } from './dockerLifecycle';
 
 const timestamp = Date.UTC(2026, 9, 12, 12);
 const readyState: ExpeditionReadiness = {
@@ -292,7 +293,7 @@ test('daily missions track real village actions, grant rewards once, and reset a
     buildings: [...initial.buildings, farm, construction],
     farmPlots: Array.from({ length: FARM_RULES.plotCount }, () => ({ cropId: 'wheat' as const, plantedAt: now - CROPS.wheat.growthMs, readyAt: now })),
     dailyMissionDay: utcDayKey(now),
-    dailyMissionProgress: { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0 },
+    dailyMissionProgress: { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0, run_container: 0 },
     dailyMissionClaimed: [],
     lastProductionAt: now,
   });
@@ -315,7 +316,7 @@ test('daily missions track real village actions, grant rewards once, and reset a
 
   useGame.getState().tick(nextDay);
   assert.equal(useGame.getState().dailyMissionDay, utcDayKey(nextDay));
-  assert.deepEqual(useGame.getState().dailyMissionProgress, { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0 });
+  assert.deepEqual(useGame.getState().dailyMissionProgress, { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0, run_container: 0 });
   assert.deepEqual(useGame.getState().dailyMissionClaimed, []);
 });
 
@@ -330,7 +331,7 @@ test('repository fork simulation requires its timer, awards once, and advances t
     actionPending: false,
     claimPending: false,
     dailyMissionDay: utcDayKey(now),
-    dailyMissionProgress: { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0 },
+    dailyMissionProgress: { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0, run_container: 0 },
     activeRepositoryFork: null,
     forkedRepositories: [],
     lastProductionAt: now,
@@ -345,6 +346,40 @@ test('repository fork simulation requires its timer, awards once, and advances t
   assert.deepEqual(useGame.getState().forkedRepositories, ['web_starter']);
   assert.match(useGame.getState().startRepositoryFork('web_starter', now + 20_000), /already been forked/);
   assert.equal(await useGame.getState().completeRepositoryFork('web_starter', now + 20_000), false);
+});
+
+test('Docker Yard builds a training image, runs it once per instance, and stops it without a daemon', async () => {
+  const initial = normalizeSave(undefined);
+  const now = timestamp;
+  const yard = { id: 'docker-yard-test', type: 'docker_yard' as const, gridX: 8, gridY: 3, level: 1, status: 'active' as const, underConstructionUntil: null, constructionDuration: null };
+  useGame.setState({
+    ...initial,
+    localMode: true,
+    loaded: true,
+    userId: null,
+    actionPending: false,
+    claimPending: false,
+    buildings: [...initial.buildings, yard],
+    buildPower: 100,
+    gold: 100,
+    lastProductionAt: now,
+    activeContainerImageBuild: null,
+    containerImages: [],
+    runningContainers: [],
+    dailyMissionDay: utcDayKey(now),
+    dailyMissionProgress: { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0, run_container: 0 },
+  });
+  assert.match(useGame.getState().startContainerImageBuild('web_service', now), /No Docker daemon was contacted/);
+  assert.equal(useGame.getState().buildPower, 70);
+  assert.equal(useGame.getState().gold, 75);
+  assert.equal(await useGame.getState().completeContainerImageBuild('web_service', now + CONTAINER_IMAGE_BUILD_MS - 1), false);
+  assert.equal(await useGame.getState().completeContainerImageBuild('web_service', now + CONTAINER_IMAGE_BUILD_MS), true);
+  assert.deepEqual(useGame.getState().containerImages, ['web_service']);
+  assert.match(useGame.getState().runContainer('web_service', now + CONTAINER_IMAGE_BUILD_MS), /is running/);
+  assert.equal(useGame.getState().dailyMissionProgress.run_container, 1);
+  assert.match(useGame.getState().runContainer('web_service', now + CONTAINER_IMAGE_BUILD_MS), /already running/);
+  assert.match(useGame.getState().stopContainer('web_service'), /stopped/);
+  assert.match(useGame.getState().stopContainer('web_service'), /not running/);
 });
 
 test('orders keep delivered goods when Gold storage cannot hold the full reward', () => {

@@ -1,6 +1,6 @@
 import React from 'react';
 import { useGame, chapterAccessRequirement, chapterRequirements, headquartersLevel, type BuilderAiPriority, type QuizResult } from '@/src/game/state/slice';
-import { BASE_STORAGE_CAPACITY, BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CROPS, DAILY_MISSIONS, FARM_RULES, PLAYER_LEVEL_XP_THRESHOLDS, PROCESSING_RECIPES, REPOSITORY_NETWORK, VILLAGE_ORDERS, playerLevelForXp, type BuildingDefinition, type BuildingId, type ChapterId, type CropId, type DailyMissionId, type OrderId, type ProcessedGoodId, type RepositoryId } from '@/src/game/content/definitions';
+import { BASE_STORAGE_CAPACITY, BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CONTAINER_IMAGES, CROPS, DAILY_MISSIONS, FARM_RULES, PLAYER_LEVEL_XP_THRESHOLDS, PROCESSING_RECIPES, REPOSITORY_NETWORK, VILLAGE_ORDERS, playerLevelForXp, type BuildingDefinition, type BuildingId, type ChapterId, type ContainerImageId, type CropId, type DailyMissionId, type OrderId, type ProcessedGoodId, type RepositoryId } from '@/src/game/content/definitions';
 import { ArrowRight, ArrowUpCircle, BookOpen, Bot, Box, CheckCircle2, Coins, Cpu, Crosshair, Droplets, Gift, GitBranch, GraduationCap, Hammer, Layers, Lock, Rotate3D, Settings2, Swords, Timer, Trees, Users, Workflow, X, Zap } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 import { MentorSystem, MentorTeachingNote } from '@/src/game/ui/Mentor';
@@ -9,6 +9,7 @@ import type { GameOverlay, LearningTab, OpenLearning } from '@/src/game/ui/overl
 import { EXPEDITION_RULES, SCOUT } from '@/src/game/content/definitions';
 import { evaluateExpedition, utcDayKey } from '@/src/game/state/activities';
 import { REPOSITORY_FORK_DURATION_MS, snapshotRepositoryFork } from '@/src/game/state/repositoryFork';
+import { CONTAINER_IMAGE_BUILD_MS, snapshotContainerImageBuild } from '@/src/game/state/dockerLifecycle';
 
 function ResourceBar() {
   const buildPower = useGame((s) => s.buildPower);
@@ -59,7 +60,7 @@ function BuildMenu({onOpenBuildings,onOpenLearning,onOpenEconomy}:{onOpenBuildin
   </section>;
 }
 
-function MissionPanel({onOpenLearning,onOpenBuildings,onOpenExpedition,onOpenRepositories}:{onOpenLearning:OpenLearning;onOpenBuildings:()=>void;onOpenExpedition:()=>void;onOpenRepositories:()=>void}) {
+function MissionPanel({onOpenLearning,onOpenBuildings,onOpenExpedition,onOpenRepositories,onOpenDocker}:{onOpenLearning:OpenLearning;onOpenBuildings:()=>void;onOpenExpedition:()=>void;onOpenRepositories:()=>void;onOpenDocker:()=>void}) {
   const buildings = useGame((s) => s.buildings);
   const hq = headquartersLevel(buildings);
   const chapter: ChapterId = hq >= 3 ? 'docker' : hq >= 2 ? 'cicd' : 'git';
@@ -119,6 +120,7 @@ function MissionPanel({onOpenLearning,onOpenBuildings,onOpenExpedition,onOpenRep
       {(builderQueue.length>0||builderActivityLog.length>0)&&<div className="builder-queue-list"><small>CONSTRUCTION &amp; UPGRADE QUEUE</small>{builderQueue.map((building)=><span key={building.id}>{BUILDING_CATALOG[building.type as BuildingId].name}{building.pendingUpgradeLevel?` · upgrade to Lv ${building.pendingUpgradeLevel}`:' · construction'}</span>)}{builderActivityLog.slice(-2).reverse().map((entry,index)=><span className="builder-log-entry" key={`${index}-${entry}`}>{entry}</span>)}</div>}
     </div>
     <button type="button" className="expedition-open-button repository-open-button" onClick={onOpenRepositories}><GitBranch size={14}/><span><b>Repository Network</b><small>Fork educational demo repositories · game simulation</small></span><ArrowRight size={14}/></button>
+    {buildings.some((building)=>building.type==='docker_yard'&&building.status==='active')&&<button type="button" className="expedition-open-button repository-open-button" onClick={onOpenDocker}><Box size={14}/><span><b>Docker Yard</b><small>Build images and run training containers · simulation</small></span><ArrowRight size={14}/></button>}
     <button type="button" className="expedition-open-button" onClick={onOpenExpedition}><Swords size={14}/><span><b>Training &amp; expeditions</b><small>Optional repeatable single-player activity</small></span><ArrowRight size={14}/></button>
   </section>;
 }
@@ -220,6 +222,56 @@ function RepositoryNetworkModal({onClose}:{onClose:()=>void}) {
         </article>
       </div>
       <div className="repository-concepts"><b>What the operation represents</b><span><strong>Fork</strong> creates your own copy of a source project.</span><span><strong>Upstream</strong> keeps a reference to the original project.</span><span><strong>Branch</strong> lets you work on changes separately before syncing.</span></div>
+    </section>
+  </div>;
+}
+
+function DockerYardModal({onClose}:{onClose:()=>void}) {
+  const buildings=useGame((s)=>s.buildings);
+  const activeBuild=useGame((s)=>s.activeContainerImageBuild);
+  const containerImages=useGame((s)=>s.containerImages);
+  const runningContainers=useGame((s)=>s.runningContainers);
+  const activityLog=useGame((s)=>s.containerActivityLog);
+  const claimPending=useGame((s)=>s.claimPending);
+  const startBuild=useGame((s)=>s.startContainerImageBuild);
+  const completeBuild=useGame((s)=>s.completeContainerImageBuild);
+  const runContainer=useGame((s)=>s.runContainer);
+  const stopContainer=useGame((s)=>s.stopContainer);
+  const yardOnline=buildings.some((building)=>building.type==='docker_yard'&&building.status==='active');
+  const [now,setNow]=React.useState(()=>Date.now());
+  const [feedback,setFeedback]=React.useState('');
+  React.useEffect(()=>{
+    if(!activeBuild)return;
+    const timer=window.setInterval(()=>setNow(Date.now()),250);
+    return ()=>window.clearInterval(timer);
+  },[activeBuild?.imageId,activeBuild?.startedAt]);
+  const buildSnapshot=activeBuild?snapshotContainerImageBuild(activeBuild,now):null;
+  const buildProgress=buildSnapshot?Math.min(100,buildSnapshot.elapsedMs/CONTAINER_IMAGE_BUILD_MS*100):0;
+  const handleCompleteBuild=async(imageId:ContainerImageId)=>{
+    if(await completeBuild(imageId,Date.now()))setFeedback(`Built ${CONTAINER_IMAGES[imageId].imageTag} in the game simulation.`);
+    else setFeedback('The simulated image build is not ready or its cloud save could not be confirmed.');
+  };
+  return <div className="modal-backdrop repository-backdrop" onMouseDown={(event)=>{if(event.target===event.currentTarget)onClose();}}>
+    <section className="repository-dialog docker-dialog" role="dialog" aria-modal="true" aria-labelledby="docker-yard-title">
+      <header className="learning-heading"><div><span className="dock-kicker">DOCKER YARD · TRAINING MODE</span><h2 id="docker-yard-title">Images &amp; containers</h2><p>Build a training image, then run or stop its simulated container.</p></div><button type="button" className="modal-close" onClick={onClose} aria-label="Close Docker Yard"><X size={19}/></button></header>
+      <div className="repository-simulation-note"><Box size={14}/> Game simulation only. No Docker daemon, image registry, or host container is accessed.</div>
+      {!yardOnline&&<div className="repository-feedback">The Docker Yard must be active before you can build or run a training image.</div>}
+      <div className="container-image-grid">{(Object.keys(CONTAINER_IMAGES) as ContainerImageId[]).map((id)=>{
+        const image=CONTAINER_IMAGES[id];
+        const built=containerImages.includes(id);
+        const running=runningContainers.includes(id);
+        const buildingThis=activeBuild?.imageId===id;
+        return <article className="container-image-card" key={id}>
+          <div className="container-image-heading"><div><small>SIMULATED IMAGE</small><h3>{image.name}</h3></div><span className={cn('container-state',running?'running':built?'built':buildingThis?'building':'empty')}>{running?'RUNNING':built?'BUILT':buildingThis?'BUILDING':'NOT BUILT'}</span></div>
+          <code>{image.imageTag}</code><p>{image.description}</p>
+          <div className="container-specs"><span>Port · {image.portMapping}</span><span>Environment · {image.environment}</span></div>
+          {!built&&!buildingThis&&<button type="button" className="primary-action" disabled={!yardOnline||Boolean(activeBuild)||claimPending} onClick={()=>setFeedback(startBuild(id))}>Build image · {image.buildPowerCost} BP · {image.goldCost} Gold</button>}
+          {buildingThis&&buildSnapshot&&<div className="container-build-progress"><div><b>{buildSnapshot.ready?'Image build ready':`Building image · ${Math.floor(buildProgress)}%`}</b><span>{buildSnapshot.ready?'Ready':buildSnapshot.activeStage}</span></div><div className="daily-mission-track"><i style={{width:`${buildProgress}%`}}/></div><div className="repository-terminal">{buildSnapshot.stages.filter((stage)=>stage.terminal).map((stage)=><code key={stage.id}>{stage.terminal}</code>)}</div>{buildSnapshot.ready&&<button type="button" className="primary-action" disabled={claimPending} onClick={()=>void handleCompleteBuild(id)}>Complete image build</button>}</div>}
+          {built&&<button type="button" className={running?'secondary-action':'primary-action'} disabled={!yardOnline||claimPending} onClick={()=>setFeedback(running?stopContainer(id):runContainer(id))}>{running?'Stop container':'Run container'}</button>}
+        </article>;
+      })}</div>
+      <div className="repository-terminal docker-activity"><small>RECENT SIMULATED ACTIVITY</small>{activityLog.length?activityLog.slice(-5).reverse().map((entry,index)=><code key={`${entry}-${index}`}>SIMULATION: {entry}</code>):<code>SIMULATION: No image or container actions recorded yet.</code>}</div>
+      {feedback&&<small className="repository-feedback" role="status">{feedback}</small>}
     </section>
   </div>;
 }
@@ -434,7 +486,7 @@ function BuildingCatalogModal({onClose}:{onClose:()=>void}) {
   </section></div>;
 }
 
-function BuildingInspector({onOpenLearning,onOpenEconomy,onOpenOrchestration,onShowRoadmap}:{onOpenLearning:OpenLearning;onOpenEconomy:()=>void;onOpenOrchestration:()=>void;onShowRoadmap:()=>void}) {
+function BuildingInspector({onOpenLearning,onOpenEconomy,onOpenOrchestration,onOpenDocker,onShowRoadmap}:{onOpenLearning:OpenLearning;onOpenEconomy:()=>void;onOpenOrchestration:()=>void;onOpenDocker:()=>void;onShowRoadmap:()=>void}) {
   const selectedId=useGame((s)=>s.selectedId);
   const buildings=useGame((s)=>s.buildings);
   const clearSelection=useGame((s)=>s.select);
@@ -469,6 +521,7 @@ function BuildingInspector({onOpenLearning,onOpenEconomy,onOpenOrchestration,onS
     {!hq&&building.type==='git_base'&&<button className="secondary-action inspector-action" onClick={()=>onOpenLearning('lesson','git')}>Open Git chapter</button>}
     {!hq&&building.type==='pipeline_workshop'&&headquartersLevel(buildings)>=2&&<button className="secondary-action inspector-action" onClick={()=>onOpenLearning('lesson','cicd')}>Open CI/CD chapter</button>}
     {!hq&&building.type==='pipeline_workshop'&&<button className="primary-action inspector-action" disabled={building.status!=='active'} onClick={onOpenOrchestration}>{building.status==='active'?'Open release orchestration':'Finish construction to run a pipeline'}</button>}
+    {!hq&&building.type==='docker_yard'&&<button className="primary-action inspector-action" disabled={building.status!=='active'} onClick={onOpenDocker}>{building.status==='active'?'Open image & container lifecycle':'Finish construction to run the Docker exercise'}</button>}
     {!hq&&building.type==='docker_yard'&&headquartersLevel(buildings)>=3&&<button className="secondary-action inspector-action" onClick={()=>onOpenLearning('lesson','docker')}>Open Docker chapter</button>}
     {hq&&upgradeCost&&<>
       <div className="upgrade-cost">Next level: {upgradeCost.buildPower} BP · {upgradeCost.gold} Gold · {upgradeCost.elixir} Elixir · {upgradeCost.xp} XP</div>
@@ -498,10 +551,11 @@ export function GameUI({overlay,onOverlayChange}:GameUIProps) {
   const openEconomy=React.useCallback(()=>onOverlayChange({type:'economy'}),[onOverlayChange]);
   const openOrchestration=React.useCallback(()=>onOverlayChange({type:'orchestration'}),[onOverlayChange]);
   const openRepositories=React.useCallback(()=>onOverlayChange({type:'repository-network'}),[onOverlayChange]);
+  const openDocker=React.useCallback(()=>onOverlayChange({type:'docker-yard'}),[onOverlayChange]);
   return <div className="village-ui"><ResourceBar/>
     <div className="left-rail"><div className="season-badge"><span>✦</span><b>SEASON 01</b><small>GREENFIELD</small></div><div className="world-note"><Trees size={15}/> Meadow biome</div><div className="world-note"><Zap size={14}/> {chapterProgress[activeChapter].lessonCompleted?'Lesson learned':`Chapter ${CHAPTERS[activeChapter].headquartersLevel} active`}</div></div>
-    <div className="right-rail">{rightPanel==='inspection'&&selectedId?<BuildingInspector onOpenLearning={openLearning} onOpenEconomy={openEconomy} onOpenOrchestration={openOrchestration} onShowRoadmap={()=>setRightPanel('roadmap')}/>:<TechPanel onOpenLearning={openLearning} onShowInspection={()=>setRightPanel('inspection')}/>}<FocusButton/></div>
-    <div className="bottom-ui"><MentorSystem overlay={overlay} onOverlayChange={onOverlayChange} onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenEconomy={openEconomy} onOpenExpedition={openExpedition}/><BuildMenu onOpenBuildings={openBuildings} onOpenLearning={openLearning} onOpenEconomy={openEconomy}/><MissionPanel onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenExpedition={openExpedition} onOpenRepositories={openRepositories}/></div>
+    <div className="right-rail">{rightPanel==='inspection'&&selectedId?<BuildingInspector onOpenLearning={openLearning} onOpenEconomy={openEconomy} onOpenOrchestration={openOrchestration} onOpenDocker={openDocker} onShowRoadmap={()=>setRightPanel('roadmap')}/>:<TechPanel onOpenLearning={openLearning} onShowInspection={()=>setRightPanel('inspection')}/>}<FocusButton/></div>
+    <div className="bottom-ui"><MentorSystem overlay={overlay} onOverlayChange={onOverlayChange} onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenEconomy={openEconomy} onOpenExpedition={openExpedition}/><BuildMenu onOpenBuildings={openBuildings} onOpenLearning={openLearning} onOpenEconomy={openEconomy}/><MissionPanel onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenExpedition={openExpedition} onOpenRepositories={openRepositories} onOpenDocker={openDocker}/></div>
     <div className="terrain-caption">OUTPOST 01 <span>•</span> {CHAPTERS[activeChapter].title.toUpperCase()}</div>
     {overlay?.type==='learning'&&<LearningModal initialTab={overlay.tab} initialChapter={overlay.chapter} onClose={closeOverlay}/>}
     {overlay?.type==='buildings'&&<BuildingCatalogModal onClose={closeOverlay}/>}
@@ -509,5 +563,6 @@ export function GameUI({overlay,onOverlayChange}:GameUIProps) {
     {overlay?.type==='economy'&&<EconomyModal onClose={closeOverlay} onOpenBuildings={openBuildings}/>}
     {overlay?.type==='orchestration'&&<OrchestrationModal onClose={closeOverlay}/>}
     {overlay?.type==='repository-network'&&<RepositoryNetworkModal onClose={closeOverlay}/>}
+    {overlay?.type==='docker-yard'&&<DockerYardModal onClose={closeOverlay}/>}
   </div>;
 }

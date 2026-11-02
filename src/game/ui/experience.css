@@ -304,9 +304,27 @@
 .repository-concepts { display: flex; flex-wrap: wrap; gap: 8px 12px; padding: 10px; border-radius: 10px; background: #f4f2e8; color: #88846f; font-size: 8px; }
 .repository-concepts>b { width: 100%; color: #7a795f; font-size: 9px; }
 .repository-concepts strong { color: #6c8156; }
+.container-image-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; }
+.container-image-card { display: grid; align-content: start; gap: 8px; padding: 11px; border: 1px solid #e9e3d2; border-radius: 11px; background: #fffefa; }
+.container-image-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.container-image-heading small { color: #9d8b5c; font-size: 7px; font-weight: 900; letter-spacing: .55px; }
+.container-image-heading h3 { margin: 4px 0 0; color: #646b50; font-size: 12px; }
+.container-state { padding: 4px 6px; border-radius: 6px; background: #f0eee3; color: #928a6e; font-size: 7px; font-weight: 900; }
+.container-state.running { background: #e7f2df; color: #658750; }
+.container-state.built { background: #edf0e3; color: #7b895d; }
+.container-state.building { background: #fff0d7; color: #ad8650; }
+.container-image-card>code { color: #66815b; font: 9px ui-monospace,SFMono-Regular,Consolas,monospace; }
+.container-image-card>p { margin: 0; color: #888470; font-size: 9px; line-height: 1.45; }
+.container-specs { display: grid; gap: 4px; padding: 7px; border-radius: 7px; background: #f5f3e9; color: #85816c; font-size: 8px; }
+.container-image-card .primary-action,.container-image-card .secondary-action { width: 100%; min-height: 34px; }
+.container-build-progress { display: grid; gap: 7px; }
+.container-build-progress>div:first-child { display: flex; justify-content: space-between; gap: 8px; color: #777d5f; font-size: 8px; }
+.container-build-progress .repository-terminal { min-height: 55px; }
+.docker-activity { min-height: 66px; }
 @media (max-width: 700px) {
   .farm-plot-grid, .recipe-grid { grid-template-columns: 1fr; }
   .repository-grid { grid-template-columns: 1fr; }
+  .container-image-grid { grid-template-columns: 1fr; }
   .farm-plot-card { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; }
   .farm-plot-heading, .farm-plot-card h3, .farm-progress, .farm-details { grid-column: 1 / -1; }
   .farm-plot-card .primary-action { align-self: end; }

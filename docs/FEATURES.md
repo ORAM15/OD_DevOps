@@ -11,12 +11,12 @@ Status reflects the active application code, not the full requested roadmap. Ver
 | Lessons, practical challenges, quizzes, and one-time rewards | Implemented | Three-question chapter quizzes and gated chapter rewards. |
 | Production, crops, processing, and repeatable village orders | Implemented | Gold and Elixir production plus crop/processed-good economy. |
 | Scout training and expedition | Implemented as a deterministic fictional simulation | No external systems are contacted. |
-| BuildPower, Data, and Containers resource economy | Partially implemented | BuildPower is active; Data and Containers are not yet in the active save model. |
+| BuildPower, Data, and Containers resource economy | Partially implemented | BuildPower is active; Data and Containers resource balances are not yet in the active save model. Docker Yard uses BuildPower and Gold costs. |
 | Builder count, construction/upgrade queue, and Builder AI | Implemented; automated checks pass | Two saved builders, FIFO job assignment, timed upgrades, and deterministic Resource/Level/Balanced priorities with visible decision reasons and 3D workers. |
-| Daily missions and UTC reset | Implemented; automated checks pass | Harvest, order, construction, upgrade, and completed fork events progress UTC missions; rewards are claimed once and stored in local/cloud saves. |
+| Daily missions and UTC reset | Implemented; automated checks pass | Harvest, order, construction, upgrade, completed fork, and running a container progress UTC missions; rewards are claimed once and stored in local/cloud saves. |
 | Clan membership, roles, rankings, and contributions | Not implemented in active game | Legacy panel is not connected to the active store or secured clan data. |
 | Repository fork operation | Implemented as a deterministic game simulation | Educational repo network, staged terminal output, Town Hall gates, persistent completion, daily mission progress, and one-time local/cloud rewards; no real GitHub request is made. |
 | Jenkins pipeline | Implemented as deterministic server-side game simulation with a Pipeline Workshop UI; automated and HTTP checks pass | Runs are in-memory and explicitly labelled `simulation`; no Jenkins server is contacted. |
-| Docker image/container lifecycle | Not implemented in active game | No real Docker socket or external container runtime is exposed. |
+| Docker image/container lifecycle | Implemented as a deterministic game simulation; automated checks pass | Docker Yard offers two gated training images, timed build stages, run/stop controls, saved image/container state, and a daily mission; no Docker socket or external runtime is contacted. |
 | Firebase owner rules | Implemented; emulator verification pending | Rules restrict active save reads/writes to the authenticated owner. |
 | Project Docker image and Jenkins validation pipeline | Implemented; environment execution pending | `npm audit` is clean. Docker CLI exists but its daemon is unavailable; no Jenkins agent run is configured. |

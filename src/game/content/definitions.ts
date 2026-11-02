@@ -3,8 +3,9 @@ export type ResourceId = 'gold' | 'elixir';
 export type CropId = 'wheat' | 'berries' | 'herbs';
 export type ProcessedGoodId = 'flour' | 'jam' | 'tonic';
 export type OrderId = 'wheat_dispatch' | 'berry_basket' | 'flour_delivery' | 'jam_delivery' | 'tonic_delivery';
-export type DailyMissionId = 'harvest_crops' | 'fulfill_order' | 'finish_construction' | 'upgrade_building' | 'fork_repository';
+export type DailyMissionId = 'harvest_crops' | 'fulfill_order' | 'finish_construction' | 'upgrade_building' | 'fork_repository' | 'run_container';
 export type RepositoryId = 'web_starter' | 'pipeline_patterns' | 'container_blueprints';
+export type ContainerImageId = 'web_service' | 'api_service';
 
 export const REPOSITORY_NETWORK = {
   web_starter: { name: 'Greenfield Web Starter', focus: 'A small application for learning repositories, branches, commits, and upstream synchronization.', headquartersLevel: 1, reward: { buildPower: 75, xp: 15 } },
@@ -12,12 +13,18 @@ export const REPOSITORY_NETWORK = {
   container_blueprints: { name: 'Container Blueprints', focus: 'Educational Dockerfile and Compose examples for understanding images and services.', headquartersLevel: 3, reward: { buildPower: 125, xp: 25 } },
 } satisfies Record<RepositoryId, { name: string; focus: string; headquartersLevel: number; reward: { buildPower: number; xp: number } }>;
 
+export const CONTAINER_IMAGES = {
+  web_service: { name: 'Greenfield Web', imageTag: 'greenfield-web:1.0', description: 'A static training web service packaged as a simulated container image.', portMapping: '3000:80', environment: 'APP_ENV=training', buildPowerCost: 30, goldCost: 25 },
+  api_service: { name: 'Village API', imageTag: 'village-api:1.0', description: 'A small API service used to learn ports and environment configuration.', portMapping: '8080:8080', environment: 'LOG_LEVEL=info', buildPowerCost: 40, goldCost: 35 },
+} satisfies Record<ContainerImageId, { name: string; imageTag: string; description: string; portMapping: string; environment: string; buildPowerCost: number; goldCost: number }>;
+
 export const DAILY_MISSIONS = {
   harvest_crops: { title: 'Harvest crops', description: 'Collect crops from three growing plots.', target: 3, reward: { buildPower: 100, gold: 0, xp: 15 } },
   fulfill_order: { title: 'Fill a village order', description: 'Deliver one completed order to the village board.', target: 1, reward: { buildPower: 120, gold: 50, xp: 20 } },
   finish_construction: { title: 'Finish construction', description: 'Complete one building project in your village.', target: 1, reward: { buildPower: 80, gold: 0, xp: 15 } },
   upgrade_building: { title: 'Upgrade a structure', description: 'Complete one building upgrade in your village.', target: 1, reward: { buildPower: 100, gold: 0, xp: 20 } },
   fork_repository: { title: 'Fork a repository', description: 'Complete a simulated repository fork operation.', target: 1, reward: { buildPower: 80, gold: 0, xp: 15 } },
+  run_container: { title: 'Run a container', description: 'Start one built training container image.', target: 1, reward: { buildPower: 90, gold: 0, xp: 15 } },
 } satisfies Record<DailyMissionId, { title: string; description: string; target: number; reward: { buildPower: number; gold: number; xp: number } }>;
 
 export const PLAYER_LEVEL_XP_THRESHOLDS = [0, 250, 600, 1_100, 1_800] as const;

@@ -8,5 +8,5 @@
 ## CR-2026-11-02: Game Expansion
 - **Status:** In progress
 - **Scope record:** `docs/change-requests/CR-2026-11-02-game-expansion.md`
-- **Current checkpoint:** Expanded-world migration, security/configuration, deterministic pipeline simulation, daily missions, timed Builder Management/AI, repository fork simulation, and runtime hardening
+- **Current checkpoint:** Expanded-world migration, security/configuration, deterministic pipeline simulation, six daily missions, timed Builder Management/AI, repository fork simulation, Docker Yard simulation, and runtime hardening
 - **Acceptance still required:** final fresh install/build record, browser walkthrough, small-screen inspection, Firestore emulator, Docker daemon build, and Jenkins-agent execution
