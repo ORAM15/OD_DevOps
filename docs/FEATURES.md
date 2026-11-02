@@ -13,9 +13,9 @@ Status reflects the active application code, not the full requested roadmap. Ver
 | Scout training and expedition | Implemented as a deterministic fictional simulation | No external systems are contacted. |
 | BuildPower, Data, and Containers resource economy | Partially implemented | BuildPower is active; Data and Containers are not yet in the active save model. |
 | Builder count, construction/upgrade queue, and Builder AI | Implemented; automated checks pass | Two saved builders, FIFO job assignment, timed upgrades, and deterministic Resource/Level/Balanced priorities with visible decision reasons and 3D workers. |
-| Daily missions and UTC reset | Implemented; automated checks pass | Harvest, order, construction, and upgrade events progress UTC missions; rewards are claimed once and stored in local/cloud saves. |
+| Daily missions and UTC reset | Implemented; automated checks pass | Harvest, order, construction, upgrade, and completed fork events progress UTC missions; rewards are claimed once and stored in local/cloud saves. |
 | Clan membership, roles, rankings, and contributions | Not implemented in active game | Legacy panel is not connected to the active store or secured clan data. |
-| Repository fork operation | Not implemented in active game | No GitHub fork is performed or claimed. |
+| Repository fork operation | Implemented as a deterministic game simulation | Educational repo network, staged terminal output, Town Hall gates, persistent completion, daily mission progress, and one-time local/cloud rewards; no real GitHub request is made. |
 | Jenkins pipeline | Implemented as deterministic server-side game simulation with a Pipeline Workshop UI; automated and HTTP checks pass | Runs are in-memory and explicitly labelled `simulation`; no Jenkins server is contacted. |
 | Docker image/container lifecycle | Not implemented in active game | No real Docker socket or external container runtime is exposed. |
 | Firebase owner rules | Implemented; emulator verification pending | Rules restrict active save reads/writes to the authenticated owner. |

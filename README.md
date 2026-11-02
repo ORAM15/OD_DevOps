@@ -44,4 +44,4 @@ The `Jenkinsfile` uses the job's SCM checkout, then runs `npm ci`, type checking
 
 ## Scope and status
 
-The 17 by 17 world migration, daily mission loop, Builder Management, and deployment hardening are part of the current implementation request. Clan membership, repository forking, and Docker container gameplay are not yet implemented in the active UI. See [feature status](docs/FEATURES.md) for the exact current state. This repository is an active prototype and is not described as production-ready.
+The 17 by 17 world migration, daily mission loop, Builder Management, repository fork simulation, and deployment hardening are part of the current implementation request. Clan membership and Docker container gameplay are not yet implemented in the active UI. See [feature status](docs/FEATURES.md) for the exact current state. This repository is an active prototype and is not described as production-ready.

@@ -31,7 +31,7 @@ service cloud.firestore {
             'lastExpeditionResult', 'cropSeeds', 'cropInventory', 'processedInventory', 'farmPlots',
             'processingJob', 'cropHarvests', 'ordersFulfilled', 'dailyMissionDay',
             'dailyMissionProgress', 'dailyMissionClaimed', 'builderCount', 'builderAiEnabled',
-            'builderAiPriority', 'builderActivityLog'
+            'builderAiPriority', 'builderActivityLog', 'activeRepositoryFork', 'forkedRepositories'
           ])
           && data.schemaVersion == 6
           && data.buildPower is number && data.buildPower >= 0 && data.buildPower <= 1000000000
@@ -51,14 +51,15 @@ service cloud.firestore {
               && data.dailyMissionDay is string
               && data.dailyMissionDay.matches('^\\d{4}-\\d{2}-\\d{2}$')
               && data.dailyMissionProgress is map
-              && data.dailyMissionProgress.keys().hasOnly(['harvest_crops', 'fulfill_order', 'finish_construction', 'upgrade_building'])
-              && data.dailyMissionProgress.keys().hasAll(['harvest_crops', 'fulfill_order', 'finish_construction', 'upgrade_building'])
+              && data.dailyMissionProgress.keys().hasOnly(['harvest_crops', 'fulfill_order', 'finish_construction', 'upgrade_building', 'fork_repository'])
+              && data.dailyMissionProgress.keys().hasAll(['harvest_crops', 'fulfill_order', 'finish_construction', 'upgrade_building', 'fork_repository'])
               && data.dailyMissionProgress.harvest_crops is int && data.dailyMissionProgress.harvest_crops >= 0 && data.dailyMissionProgress.harvest_crops <= 3
               && data.dailyMissionProgress.fulfill_order is int && data.dailyMissionProgress.fulfill_order >= 0 && data.dailyMissionProgress.fulfill_order <= 1
               && data.dailyMissionProgress.finish_construction is int && data.dailyMissionProgress.finish_construction >= 0 && data.dailyMissionProgress.finish_construction <= 1
               && data.dailyMissionProgress.upgrade_building is int && data.dailyMissionProgress.upgrade_building >= 0 && data.dailyMissionProgress.upgrade_building <= 1
-              && data.dailyMissionClaimed is list && data.dailyMissionClaimed.size() <= 4
-              && data.dailyMissionClaimed.hasOnly(['harvest_crops', 'fulfill_order', 'finish_construction', 'upgrade_building'])))
+              && data.dailyMissionProgress.fork_repository is int && data.dailyMissionProgress.fork_repository >= 0 && data.dailyMissionProgress.fork_repository <= 1
+              && data.dailyMissionClaimed is list && data.dailyMissionClaimed.size() <= 5
+              && data.dailyMissionClaimed.hasOnly(['harvest_crops', 'fulfill_order', 'finish_construction', 'upgrade_building', 'fork_repository'])))
           && (!data.keys().hasAny(['builderCount', 'builderAiEnabled', 'builderAiPriority', 'builderActivityLog'])
             || (data.keys().hasAll(['builderCount', 'builderAiEnabled', 'builderAiPriority', 'builderActivityLog'])
               && data.builderCount is int && data.builderCount >= 1 && data.builderCount <= 5
@@ -67,9 +68,20 @@ service cloud.firestore {
               && data.builderActivityLog is list && data.builderActivityLog.size() <= 12));
       }
 
+      function validRepositorySave(data) {
+        return !data.keys().hasAny(['activeRepositoryFork', 'forkedRepositories'])
+          || (data.keys().hasAll(['activeRepositoryFork', 'forkedRepositories'])
+            && (data.activeRepositoryFork == null || (data.activeRepositoryFork is map
+              && data.activeRepositoryFork.keys().hasOnly(['repositoryId', 'startedAt'])
+              && data.activeRepositoryFork.repositoryId in ['web_starter', 'pipeline_patterns', 'container_blueprints']
+              && data.activeRepositoryFork.startedAt is number && data.activeRepositoryFork.startedAt >= 0))
+            && data.forkedRepositories is list && data.forkedRepositories.size() <= 3
+            && data.forkedRepositories.hasOnly(['web_starter', 'pipeline_patterns', 'container_blueprints']));
+      }
+
       allow get: if isOwner();
       allow list: if false;
-      allow create, update: if isOwner() && validGameSave(request.resource.data);
+      allow create, update: if isOwner() && validGameSave(request.resource.data) && validRepositorySave(request.resource.data);
       allow delete: if false;
     }
 

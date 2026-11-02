@@ -8,7 +8,7 @@
     "start": "node dist-server/server.js",
     "build": "vite build && npm run build:server",
     "build:server": "tsc -p tsconfig.server.json",
-    "test": "tsx --test src/game/state/activities.test.ts src/game/state/progression.test.ts src/game/state/pipelineSimulation.test.ts",
+    "test": "tsx --test src/game/state/activities.test.ts src/game/state/progression.test.ts src/game/state/pipelineSimulation.test.ts src/game/state/repositoryFork.test.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit"

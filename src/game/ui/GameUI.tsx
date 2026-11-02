@@ -1,6 +1,6 @@
 import React from 'react';
 import { useGame, chapterAccessRequirement, chapterRequirements, headquartersLevel, type BuilderAiPriority, type QuizResult } from '@/src/game/state/slice';
-import { BASE_STORAGE_CAPACITY, BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CROPS, DAILY_MISSIONS, FARM_RULES, PLAYER_LEVEL_XP_THRESHOLDS, PROCESSING_RECIPES, VILLAGE_ORDERS, playerLevelForXp, type BuildingDefinition, type BuildingId, type ChapterId, type CropId, type DailyMissionId, type OrderId, type ProcessedGoodId } from '@/src/game/content/definitions';
+import { BASE_STORAGE_CAPACITY, BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CROPS, DAILY_MISSIONS, FARM_RULES, PLAYER_LEVEL_XP_THRESHOLDS, PROCESSING_RECIPES, REPOSITORY_NETWORK, VILLAGE_ORDERS, playerLevelForXp, type BuildingDefinition, type BuildingId, type ChapterId, type CropId, type DailyMissionId, type OrderId, type ProcessedGoodId, type RepositoryId } from '@/src/game/content/definitions';
 import { ArrowRight, ArrowUpCircle, BookOpen, Bot, Box, CheckCircle2, Coins, Cpu, Crosshair, Droplets, Gift, GitBranch, GraduationCap, Hammer, Layers, Lock, Rotate3D, Settings2, Swords, Timer, Trees, Users, Workflow, X, Zap } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 import { MentorSystem, MentorTeachingNote } from '@/src/game/ui/Mentor';
@@ -8,6 +8,7 @@ import { OrchestrationModal } from '@/src/game/ui/OrchestrationModal';
 import type { GameOverlay, LearningTab, OpenLearning } from '@/src/game/ui/overlay';
 import { EXPEDITION_RULES, SCOUT } from '@/src/game/content/definitions';
 import { evaluateExpedition, utcDayKey } from '@/src/game/state/activities';
+import { REPOSITORY_FORK_DURATION_MS, snapshotRepositoryFork } from '@/src/game/state/repositoryFork';
 
 function ResourceBar() {
   const buildPower = useGame((s) => s.buildPower);
@@ -58,7 +59,7 @@ function BuildMenu({onOpenBuildings,onOpenLearning,onOpenEconomy}:{onOpenBuildin
   </section>;
 }
 
-function MissionPanel({onOpenLearning,onOpenBuildings,onOpenExpedition}:{onOpenLearning:OpenLearning;onOpenBuildings:()=>void;onOpenExpedition:()=>void}) {
+function MissionPanel({onOpenLearning,onOpenBuildings,onOpenExpedition,onOpenRepositories}:{onOpenLearning:OpenLearning;onOpenBuildings:()=>void;onOpenExpedition:()=>void;onOpenRepositories:()=>void}) {
   const buildings = useGame((s) => s.buildings);
   const hq = headquartersLevel(buildings);
   const chapter: ChapterId = hq >= 3 ? 'docker' : hq >= 2 ? 'cicd' : 'git';
@@ -117,6 +118,7 @@ function MissionPanel({onOpenLearning,onOpenBuildings,onOpenExpedition}:{onOpenL
       </div>
       {(builderQueue.length>0||builderActivityLog.length>0)&&<div className="builder-queue-list"><small>CONSTRUCTION &amp; UPGRADE QUEUE</small>{builderQueue.map((building)=><span key={building.id}>{BUILDING_CATALOG[building.type as BuildingId].name}{building.pendingUpgradeLevel?` · upgrade to Lv ${building.pendingUpgradeLevel}`:' · construction'}</span>)}{builderActivityLog.slice(-2).reverse().map((entry,index)=><span className="builder-log-entry" key={`${index}-${entry}`}>{entry}</span>)}</div>}
     </div>
+    <button type="button" className="expedition-open-button repository-open-button" onClick={onOpenRepositories}><GitBranch size={14}/><span><b>Repository Network</b><small>Fork educational demo repositories · game simulation</small></span><ArrowRight size={14}/></button>
     <button type="button" className="expedition-open-button" onClick={onOpenExpedition}><Swords size={14}/><span><b>Training &amp; expeditions</b><small>Optional repeatable single-player activity</small></span><ArrowRight size={14}/></button>
   </section>;
 }
@@ -166,6 +168,58 @@ function ExpeditionModal({onClose,onOpenBuildings}:{onClose:()=>void;onOpenBuild
         {lastResult&&<div className={cn('expedition-result',lastResult.outcome==='victory'?'won':'lost')} role="status"><strong>Last result: {lastResult.outcome==='victory'?'Victory':'Defeat'}</strong><span>Deployed {lastResult.deployed} · strength {lastResult.strength}/{lastResult.threat} · {lastResult.survivors} returned</span></div>}
         {feedback&&<div className="learning-feedback" role="status">{feedback}</div>}
       </>}
+    </section>
+  </div>;
+}
+
+function RepositoryNetworkModal({onClose}:{onClose:()=>void}) {
+  const buildings=useGame((s)=>s.buildings);
+  const activeFork=useGame((s)=>s.activeRepositoryFork);
+  const forkedRepositories=useGame((s)=>s.forkedRepositories);
+  const claimPending=useGame((s)=>s.claimPending);
+  const startFork=useGame((s)=>s.startRepositoryFork);
+  const completeFork=useGame((s)=>s.completeRepositoryFork);
+  const hq=headquartersLevel(buildings);
+  const [selected,setSelected]=React.useState<RepositoryId>('web_starter');
+  const [now,setNow]=React.useState(()=>Date.now());
+  const [feedback,setFeedback]=React.useState('');
+  React.useEffect(()=>{
+    if(!activeFork)return;
+    const timer=window.setInterval(()=>setNow(Date.now()),250);
+    return ()=>window.clearInterval(timer);
+  },[activeFork?.repositoryId,activeFork?.startedAt]);
+  const current=REPOSITORY_NETWORK[selected];
+  const currentUnlocked=hq>=current.headquartersLevel;
+  const simulation=activeFork?snapshotRepositoryFork(activeFork,now):null;
+  const progress=simulation?Math.min(100,simulation.elapsedMs/REPOSITORY_FORK_DURATION_MS*100):0;
+  const handleStart=()=>setFeedback(startFork(selected));
+  const handleComplete=async()=>{
+    if(!activeFork)return;
+    const definition=REPOSITORY_NETWORK[activeFork.repositoryId];
+    if(await completeFork(activeFork.repositoryId,Date.now())) setFeedback(`Simulated fork complete. +${definition.reward.buildPower} BuildPower and +${definition.reward.xp} XP.`);
+    else setFeedback('The fork is not ready to complete or its cloud save could not be confirmed.');
+  };
+  return <div className="modal-backdrop repository-backdrop" onMouseDown={(event)=>{if(event.target===event.currentTarget)onClose();}}>
+    <section className="repository-dialog" role="dialog" aria-modal="true" aria-labelledby="repository-title">
+      <header className="learning-heading"><div><span className="dock-kicker">REPOSITORY NETWORK · GAME MODE</span><h2 id="repository-title">Fork an educational repository</h2><p>Select a demo project, inspect its focus, then run the saved fork simulation.</p></div><button type="button" className="modal-close" onClick={onClose} aria-label="Close repository network"><X size={19}/></button></header>
+      <div className="repository-simulation-note"><GitBranch size={14}/> Simulation only. This does not contact GitHub or create an external fork.</div>
+      <div className="repository-grid">
+        <div className="repository-list">{(Object.keys(REPOSITORY_NETWORK) as RepositoryId[]).map((id)=>{
+          const repository=REPOSITORY_NETWORK[id];
+          const locked=hq<repository.headquartersLevel;
+          const complete=forkedRepositories.includes(id);
+          return <button type="button" key={id} className={cn('repository-choice',selected===id&&'selected')} onClick={()=>setSelected(id)}>
+            <span className="repository-choice-icon"><GitBranch size={15}/></span><span><b>{repository.name}</b><small>{locked?`Requires Town Hall ${repository.headquartersLevel}`:complete?'Fork saved in this village':`Town Hall ${repository.headquartersLevel} repository`}</small></span><strong>{complete?'DONE':locked?'LOCKED':'OPEN'}</strong>
+          </button>;
+        })}</div>
+        <article className="repository-detail"><small>EDUCATIONAL DEMO</small><h3>{current.name}</h3><p>{current.focus}</p><div className="repository-benefit">Completion reward · {current.reward.buildPower} BuildPower · {current.reward.xp} XP</div>
+          {forkedRepositories.includes(selected)&&!activeFork&&<div className="repository-complete-note"><CheckCircle2 size={14}/> This one-time fork reward has already been collected.</div>}
+          {activeFork&&<div className="repository-operation"><div className="repository-operation-heading"><b>ACTIVE FORK · {REPOSITORY_NETWORK[activeFork.repositoryId].name}</b><span>{simulation?.ready?'READY':`${Math.floor(progress)}%`}</span></div><div className="daily-mission-track"><i style={{width:`${progress}%`}}/></div><div className="repository-terminal"><small>SIMULATED TERMINAL OUTPUT</small>{simulation?.stages.filter((stage)=>stage.terminal).map((stage)=><code key={stage.id}>{stage.terminal}</code>)}</div>{simulation?.ready&&<button type="button" className="primary-action" disabled={claimPending} onClick={()=>void handleComplete()}>Complete simulated fork</button>}</div>}
+          {!activeFork&&!forkedRepositories.includes(selected)&&<button type="button" className="primary-action" disabled={!currentUnlocked||claimPending} onClick={handleStart}>{currentUnlocked?'Start simulated fork':`Unlock at Town Hall ${current.headquartersLevel}`}</button>}
+          {feedback&&<small className="repository-feedback" role="status">{feedback}</small>}
+        </article>
+      </div>
+      <div className="repository-concepts"><b>What the operation represents</b><span><strong>Fork</strong> creates your own copy of a source project.</span><span><strong>Upstream</strong> keeps a reference to the original project.</span><span><strong>Branch</strong> lets you work on changes separately before syncing.</span></div>
     </section>
   </div>;
 }
@@ -443,15 +497,17 @@ export function GameUI({overlay,onOverlayChange}:GameUIProps) {
   const openExpedition=React.useCallback(()=>onOverlayChange({type:'expedition'}),[onOverlayChange]);
   const openEconomy=React.useCallback(()=>onOverlayChange({type:'economy'}),[onOverlayChange]);
   const openOrchestration=React.useCallback(()=>onOverlayChange({type:'orchestration'}),[onOverlayChange]);
+  const openRepositories=React.useCallback(()=>onOverlayChange({type:'repository-network'}),[onOverlayChange]);
   return <div className="village-ui"><ResourceBar/>
     <div className="left-rail"><div className="season-badge"><span>✦</span><b>SEASON 01</b><small>GREENFIELD</small></div><div className="world-note"><Trees size={15}/> Meadow biome</div><div className="world-note"><Zap size={14}/> {chapterProgress[activeChapter].lessonCompleted?'Lesson learned':`Chapter ${CHAPTERS[activeChapter].headquartersLevel} active`}</div></div>
     <div className="right-rail">{rightPanel==='inspection'&&selectedId?<BuildingInspector onOpenLearning={openLearning} onOpenEconomy={openEconomy} onOpenOrchestration={openOrchestration} onShowRoadmap={()=>setRightPanel('roadmap')}/>:<TechPanel onOpenLearning={openLearning} onShowInspection={()=>setRightPanel('inspection')}/>}<FocusButton/></div>
-    <div className="bottom-ui"><MentorSystem overlay={overlay} onOverlayChange={onOverlayChange} onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenEconomy={openEconomy} onOpenExpedition={openExpedition}/><BuildMenu onOpenBuildings={openBuildings} onOpenLearning={openLearning} onOpenEconomy={openEconomy}/><MissionPanel onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenExpedition={openExpedition}/></div>
+    <div className="bottom-ui"><MentorSystem overlay={overlay} onOverlayChange={onOverlayChange} onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenEconomy={openEconomy} onOpenExpedition={openExpedition}/><BuildMenu onOpenBuildings={openBuildings} onOpenLearning={openLearning} onOpenEconomy={openEconomy}/><MissionPanel onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenExpedition={openExpedition} onOpenRepositories={openRepositories}/></div>
     <div className="terrain-caption">OUTPOST 01 <span>•</span> {CHAPTERS[activeChapter].title.toUpperCase()}</div>
     {overlay?.type==='learning'&&<LearningModal initialTab={overlay.tab} initialChapter={overlay.chapter} onClose={closeOverlay}/>}
     {overlay?.type==='buildings'&&<BuildingCatalogModal onClose={closeOverlay}/>}
     {overlay?.type==='expedition'&&<ExpeditionModal onClose={closeOverlay} onOpenBuildings={openBuildings}/>}
     {overlay?.type==='economy'&&<EconomyModal onClose={closeOverlay} onOpenBuildings={openBuildings}/>}
     {overlay?.type==='orchestration'&&<OrchestrationModal onClose={closeOverlay}/>}
+    {overlay?.type==='repository-network'&&<RepositoryNetworkModal onClose={closeOverlay}/>}
   </div>;
 }

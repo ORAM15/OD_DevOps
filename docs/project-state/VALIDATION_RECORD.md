@@ -16,11 +16,11 @@ Date: 2 November 2026 (local client date)
 |---|---|---|
 | `npm ci` | PASS | 325 packages installed from the lockfile; npm reported 0 vulnerabilities. |
 | `npm run lint` | PASS | TypeScript check exited successfully. |
-| `npm test` | PASS | 28 tests passed, 0 failed. Includes schema-v5 migration, one-time local migration persistence, 17 by 17 placement bounds, production/farming/progression, daily mission progress and once-only claims with UTC reset, builder capacity/FIFO queues/timed upgrades, deterministic Builder AI priorities, and pipeline state. |
-| `npm run build` | PASS | Vite and compiled production server succeeded. The main JavaScript chunk is 1,967.88 kB (526.60 kB gzip), above Vite's 500 kB advisory threshold. |
+| `npm test` | PASS | 30 tests passed, 0 failed. Includes schema-v5 migration, one-time local migration persistence, 17 by 17 placement bounds, production/farming/progression, daily mission progress and once-only claims with UTC reset, builder capacity/FIFO queues/timed upgrades, deterministic Builder AI priorities, staged repository fork timing/rewards, and pipeline state. |
+| `npm run build` | PASS | Vite and compiled production server succeeded. The main JavaScript chunk is 1,977.94 kB (529.02 kB gzip), above Vite's 500 kB advisory threshold. |
 | `npm audit` | PASS | 0 known vulnerabilities after compatible dependency updates and overrides. |
-| Development HTTP smoke | PASS | `/healthz`, `/`, transformed `GameUI.tsx`, and `GameCanvas.tsx` returned HTTP 200; the daily mission and builder panels plus animated worker scene are served. |
-| Production HTTP smoke | PASS | `/healthz`, `/`, and generated JavaScript returned HTTP 200; a pipeline simulation with a configured tests-stage failure returned the expected failed state. |
+| Development HTTP smoke | PASS | `/healthz`, `/`, transformed `GameUI.tsx`, and `GameCanvas.tsx` returned HTTP 200; daily missions, Builder Management, Repository Network, and animated workers are served. |
+| Production HTTP smoke | PASS | `/healthz`, `/`, generated JavaScript, and Repository Network code returned HTTP 200; a pipeline simulation with a configured tests-stage failure returned the expected failed state. |
 | Built asset secret scan | PASS | No `GEMINI_API_KEY` or `sk-gemini` strings in `dist/`. |
 | Browser walkthrough | NOT RUN | The in-app browser runtime failed before connecting: `failed to write kernel assets: The system cannot find the path specified.` No visual or small-screen acceptance is claimed. |
 | Docker image/Compose | NOT RUN | Docker CLI is installed, but the Docker Desktop Linux engine pipe is unavailable, so Compose could not connect to the daemon. |

@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import { doc, getDoc, increment, runTransaction, setDoc } from 'firebase/firestore';
-import { BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CROPS, DAILY_MISSIONS, EXPEDITION_RULES, FARM_RULES, INITIAL_ELIXIR, INITIAL_GOLD, PROCESSING_RECIPES, PRODUCTION_SAVE_INTERVAL_MS, SCOUT, VILLAGE_ORDERS, type BuildingId, type ChapterId, type CropId, type DailyMissionId, type OrderId, type ProcessedGoodId } from '@/src/game/content/definitions';
+import { BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CROPS, DAILY_MISSIONS, EXPEDITION_RULES, FARM_RULES, INITIAL_ELIXIR, INITIAL_GOLD, PROCESSING_RECIPES, PRODUCTION_SAVE_INTERVAL_MS, REPOSITORY_NETWORK, SCOUT, VILLAGE_ORDERS, type BuildingId, type ChapterId, type CropId, type DailyMissionId, type OrderId, type ProcessedGoodId, type RepositoryId } from '@/src/game/content/definitions';
 import { calculateProduction, evaluateExpedition, settleExpedition, utcDayKey, type ExpeditionSummary } from '@/src/game/state/activities';
+import { REPOSITORY_FORK_DURATION_MS, type ActiveRepositoryFork } from '@/src/game/state/repositoryFork';
 
 // ---- Vertical Slice #1 domain --------------------------------------------
 // Isolated from the legacy UserStats schema: persisted under slice1_players/{uid}.
@@ -98,7 +99,7 @@ function initialChapterProgress(): Record<ChapterId, ChapterProgress> {
 }
 
 function emptyDailyMissionProgress(): Record<DailyMissionId, number> {
-  return { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0 };
+  return { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0 };
 }
 
 type DailyMissionState = Pick<PersistShape, 'dailyMissionDay' | 'dailyMissionProgress' | 'dailyMissionClaimed'>;
@@ -205,6 +206,8 @@ export interface PersistShape {
   builderAiEnabled: boolean;
   builderAiPriority: BuilderAiPriority;
   builderActivityLog: string[];
+  activeRepositoryFork: ActiveRepositoryFork | null;
+  forkedRepositories: RepositoryId[];
 }
 
 interface SliceState extends PersistShape {
@@ -236,6 +239,8 @@ interface SliceState extends PersistShape {
   claimDailyMission: (missionId: DailyMissionId, now?: number) => Promise<boolean>;
   setBuilderAiEnabled: (enabled: boolean) => void;
   setBuilderAiPriority: (priority: BuilderAiPriority) => void;
+  startRepositoryFork: (repositoryId: RepositoryId, now?: number) => string;
+  completeRepositoryFork: (repositoryId: RepositoryId, now?: number) => Promise<boolean>;
   markLessonSection: (chapter: ChapterId, sectionId: string) => boolean;
   completeChallengeStep: (chapter: ChapterId, choiceId: string) => string;
   answerQuiz: (chapter: ChapterId, questionId: string, answerId: string) => void;
@@ -312,6 +317,8 @@ function makeInitial(now = Date.now()): PersistShape {
     builderAiEnabled: false,
     builderAiPriority: 'balanced',
     builderActivityLog: [],
+    activeRepositoryFork: null,
+    forkedRepositories: [],
   };
 }
 
@@ -352,6 +359,8 @@ function serialize(s: SliceState): PersistShape {
     builderAiEnabled: s.builderAiEnabled,
     builderAiPriority: s.builderAiPriority,
     builderActivityLog: s.builderActivityLog,
+    activeRepositoryFork: s.activeRepositoryFork,
+    forkedRepositories: s.forkedRepositories,
   };
 }
 
@@ -437,12 +446,21 @@ export function normalizeSave(value: Partial<PersistShape> | undefined, fallback
   const productIds = Object.keys(PROCESSING_RECIPES) as ProcessedGoodId[];
   const orderIds = Object.keys(VILLAGE_ORDERS) as OrderId[];
   const dailyMissionIds = Object.keys(DAILY_MISSIONS) as DailyMissionId[];
+  const repositoryIds = Object.keys(REPOSITORY_NETWORK) as RepositoryId[];
   const today = fallback.dailyMissionDay;
   const savedDailyMissionProgress = normalizeCounts(source.dailyMissionDay === today ? source.dailyMissionProgress : undefined, dailyMissionIds, emptyDailyMissionProgress(), Number.MAX_SAFE_INTEGER);
   const dailyMissionProgress = Object.fromEntries(dailyMissionIds.map((id) => [id, Math.min(DAILY_MISSIONS[id].target, savedDailyMissionProgress[id])])) as Record<DailyMissionId, number>;
   const dailyMissionClaimed = source.dailyMissionDay === today && Array.isArray(source.dailyMissionClaimed)
     ? [...new Set(source.dailyMissionClaimed.filter((id): id is DailyMissionId => typeof id === 'string' && id in DAILY_MISSIONS))]
     : [];
+  const forkedRepositories = Array.isArray(source.forkedRepositories)
+    ? [...new Set(source.forkedRepositories.filter((id): id is RepositoryId => typeof id === 'string' && id in REPOSITORY_NETWORK))]
+    : [];
+  const savedFork = source.activeRepositoryFork as Partial<ActiveRepositoryFork> | null | undefined;
+  const activeRepositoryFork: ActiveRepositoryFork | null = savedFork && typeof savedFork.repositoryId === 'string' && repositoryIds.includes(savedFork.repositoryId as RepositoryId)
+    && Number.isFinite(savedFork.startedAt) && !forkedRepositories.includes(savedFork.repositoryId as RepositoryId)
+    ? { repositoryId: savedFork.repositoryId as RepositoryId, startedAt: Math.max(0, savedFork.startedAt!) }
+    : null;
   const savedPlots = Array.isArray(source.farmPlots) ? source.farmPlots : fallback.farmPlots;
   const farmPlots: Array<FarmPlot | null> = Array.from({ length: FARM_RULES.plotCount }, (_, index) => {
     const plot = savedPlots[index] as Partial<FarmPlot> | null | undefined;
@@ -516,6 +534,8 @@ export function normalizeSave(value: Partial<PersistShape> | undefined, fallback
     builderActivityLog: Array.isArray(source.builderActivityLog)
       ? source.builderActivityLog.filter((entry): entry is string => typeof entry === 'string').slice(-12)
       : fallback.builderActivityLog,
+    activeRepositoryFork,
+    forkedRepositories,
   };
 }
 
@@ -706,8 +726,10 @@ export const useGame = create<SliceState>((set, get) => ({
         || typeof data.builderAiEnabled !== 'boolean'
         || (data.builderAiPriority !== 'resource' && data.builderAiPriority !== 'level' && data.builderAiPriority !== 'balanced')
         || !Array.isArray(data.builderActivityLog)
+        || !Array.isArray(data.forkedRepositories)
+        || data.activeRepositoryFork === undefined
         || Boolean((data.dailyMissionDay || data.dailyMissionProgress || data.dailyMissionClaimed)
-          && (!data.dailyMissionDay || !data.dailyMissionProgress || typeof data.dailyMissionProgress.upgrade_building !== 'number' || !Array.isArray(data.dailyMissionClaimed)))) {
+          && (!data.dailyMissionDay || !data.dailyMissionProgress || typeof data.dailyMissionProgress.fork_repository !== 'number' || !Array.isArray(data.dailyMissionClaimed)))) {
         await setDoc(ref, migrated, { merge: true });
       }
       if (generation !== initGeneration) return;
@@ -1609,6 +1631,109 @@ export const useGame = create<SliceState>((set, get) => ({
     if (priority !== 'resource' && priority !== 'level' && priority !== 'balanced') return;
     set({ builderAiPriority: priority });
     get().persist();
+  },
+
+  startRepositoryFork: (repositoryId, now = Date.now()) => {
+    if (!(repositoryId in REPOSITORY_NETWORK)) return 'Select a supported educational repository.';
+    const state = get();
+    if (state.actionPending || state.claimPending) return 'Wait for the current village action to finish.';
+    if (state.activeRepositoryFork) return 'Finish the current simulated fork before starting another.';
+    if (state.forkedRepositories.includes(repositoryId)) return 'This educational repository has already been forked in your village.';
+    const definition = REPOSITORY_NETWORK[repositoryId];
+    if (headquartersLevel(state.buildings) < definition.headquartersLevel) return `Upgrade the Town Hall to level ${definition.headquartersLevel} to access ${definition.name}.`;
+    set({ activeRepositoryFork: { repositoryId, startedAt: now } });
+    get().persist();
+    return `Simulated fork started for ${definition.name}. No GitHub request was made.`;
+  },
+
+  completeRepositoryFork: async (repositoryId, now = Date.now()) => {
+    const definition = REPOSITORY_NETWORK[repositoryId];
+    if (!definition) return false;
+    const state = get();
+    const active = state.activeRepositoryFork;
+    if (state.actionPending || state.claimPending || !active || active.repositoryId !== repositoryId
+      || now - active.startedAt < REPOSITORY_FORK_DURATION_MS || state.forkedRepositories.includes(repositoryId)) return false;
+
+    const applyLocalFork = () => {
+      const current = get();
+      const currentFork = current.activeRepositoryFork;
+      if (!currentFork || currentFork.repositoryId !== repositoryId || now - currentFork.startedAt < REPOSITORY_FORK_DURATION_MS
+        || current.forkedRepositories.includes(repositoryId)) return false;
+      const daily = recordDailyMissionEvent(current, 'fork_repository', 1, now);
+      set({
+        ...daily,
+        activeRepositoryFork: null,
+        forkedRepositories: [...current.forkedRepositories, repositoryId],
+        buildPower: current.buildPower + definition.reward.buildPower,
+        xp: current.xp + definition.reward.xp,
+      });
+      get().persist();
+      return true;
+    };
+
+    if (!state.localMode && state.userId) {
+      const userId = state.userId;
+      set({ claimPending: true });
+      try {
+        await (persistQueues.get(userId) ?? Promise.resolve()).catch(() => undefined);
+        if (get().localMode || get().userId !== userId) {
+          set({ claimPending: false });
+          return applyLocalFork();
+        }
+        const { db } = await import('@/src/lib/firebase');
+        const ref = doc(db, 'slice1_players', userId);
+        const result = await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists()) return { status: 'not-ready' as const };
+          const remote = normalizeSave(snapshot.data() as Partial<PersistShape>, makeInitial(now));
+          if (remote.forkedRepositories.includes(repositoryId)) return { status: 'already-complete' as const, remote };
+          const remoteFork = remote.activeRepositoryFork;
+          if (!remoteFork || remoteFork.repositoryId !== repositoryId || now - remoteFork.startedAt < REPOSITORY_FORK_DURATION_MS) return { status: 'not-ready' as const };
+          const daily = recordDailyMissionEvent(remote, 'fork_repository', 1, now);
+          const forkedRepositories = [...remote.forkedRepositories, repositoryId];
+          const buildPower = remote.buildPower + definition.reward.buildPower;
+          const xp = remote.xp + definition.reward.xp;
+          transaction.update(ref, {
+            activeRepositoryFork: null,
+            forkedRepositories,
+            buildPower,
+            xp,
+            dailyMissionDay: daily.dailyMissionDay,
+            dailyMissionProgress: daily.dailyMissionProgress,
+            dailyMissionClaimed: daily.dailyMissionClaimed,
+          });
+          return { status: 'awarded' as const, daily, forkedRepositories, buildPower, xp };
+        });
+        if (result.status === 'not-ready') {
+          set({ claimPending: false });
+          return false;
+        }
+        if (result.status === 'already-complete') {
+          set({
+            claimPending: false,
+            activeRepositoryFork: result.remote.activeRepositoryFork,
+            forkedRepositories: result.remote.forkedRepositories,
+          });
+          return false;
+        }
+        set({
+          claimPending: false,
+          activeRepositoryFork: null,
+          forkedRepositories: result.forkedRepositories,
+          buildPower: result.buildPower,
+          xp: result.xp,
+          dailyMissionDay: result.daily.dailyMissionDay,
+          dailyMissionProgress: result.daily.dailyMissionProgress,
+          dailyMissionClaimed: result.daily.dailyMissionClaimed,
+        });
+        return true;
+      } catch (error) {
+        console.warn('The simulated fork could not be confirmed in the cloud save.', error);
+        set({ claimPending: false });
+        return false;
+      }
+    }
+    return applyLocalFork();
   },
 
   select: (id) => set({ selectedId: id }),

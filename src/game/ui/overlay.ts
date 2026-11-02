@@ -8,4 +8,5 @@ export type GameOverlay =
   | { type: 'expedition' }
   | { type: 'economy' }
   | { type: 'orchestration' }
+  | { type: 'repository-network' }
   | null;

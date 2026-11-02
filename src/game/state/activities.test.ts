@@ -3,6 +3,7 @@ import test from 'node:test';
 import { evaluateExpedition, calculateProduction, resolveExpedition, settleExpedition, utcDayKey, type ExpeditionReadiness } from './activities';
 import { BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CROPS, EXPEDITION_RULES, FARM_RULES, PROCESSING_RECIPES } from '../content/definitions';
 import { chooseBuilderAiUpgrade, isPlacementValid, normalizeSave, SAVE_SCHEMA_VERSION, useGame } from './slice';
+import { REPOSITORY_FORK_DURATION_MS } from './repositoryFork';
 
 const timestamp = Date.UTC(2026, 9, 12, 12);
 const readyState: ExpeditionReadiness = {
@@ -291,7 +292,7 @@ test('daily missions track real village actions, grant rewards once, and reset a
     buildings: [...initial.buildings, farm, construction],
     farmPlots: Array.from({ length: FARM_RULES.plotCount }, () => ({ cropId: 'wheat' as const, plantedAt: now - CROPS.wheat.growthMs, readyAt: now })),
     dailyMissionDay: utcDayKey(now),
-    dailyMissionProgress: { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0 },
+    dailyMissionProgress: { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0 },
     dailyMissionClaimed: [],
     lastProductionAt: now,
   });
@@ -314,8 +315,36 @@ test('daily missions track real village actions, grant rewards once, and reset a
 
   useGame.getState().tick(nextDay);
   assert.equal(useGame.getState().dailyMissionDay, utcDayKey(nextDay));
-  assert.deepEqual(useGame.getState().dailyMissionProgress, { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0 });
+  assert.deepEqual(useGame.getState().dailyMissionProgress, { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0 });
   assert.deepEqual(useGame.getState().dailyMissionClaimed, []);
+});
+
+test('repository fork simulation requires its timer, awards once, and advances the daily mission', async () => {
+  const initial = normalizeSave(undefined);
+  const now = timestamp;
+  useGame.setState({
+    ...initial,
+    localMode: true,
+    loaded: true,
+    userId: null,
+    actionPending: false,
+    claimPending: false,
+    dailyMissionDay: utcDayKey(now),
+    dailyMissionProgress: { harvest_crops: 0, fulfill_order: 0, finish_construction: 0, upgrade_building: 0, fork_repository: 0 },
+    activeRepositoryFork: null,
+    forkedRepositories: [],
+    lastProductionAt: now,
+  });
+  assert.match(useGame.getState().startRepositoryFork('web_starter', now), /No GitHub request was made/);
+  assert.equal(await useGame.getState().completeRepositoryFork('web_starter', now + REPOSITORY_FORK_DURATION_MS - 1), false);
+  const before = { buildPower: useGame.getState().buildPower, xp: useGame.getState().xp };
+  assert.equal(await useGame.getState().completeRepositoryFork('web_starter', now + REPOSITORY_FORK_DURATION_MS), true);
+  assert.equal(useGame.getState().buildPower, before.buildPower + 75);
+  assert.equal(useGame.getState().xp, before.xp + 15);
+  assert.equal(useGame.getState().dailyMissionProgress.fork_repository, 1);
+  assert.deepEqual(useGame.getState().forkedRepositories, ['web_starter']);
+  assert.match(useGame.getState().startRepositoryFork('web_starter', now + 20_000), /already been forked/);
+  assert.equal(await useGame.getState().completeRepositoryFork('web_starter', now + 20_000), false);
 });
 
 test('orders keep delivered goods when Gold storage cannot hold the full reward', () => {
