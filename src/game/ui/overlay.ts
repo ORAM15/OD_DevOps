@@ -10,4 +10,5 @@ export type GameOverlay =
   | { type: 'orchestration' }
   | { type: 'repository-network' }
   | { type: 'docker-yard' }
+  | { type: 'clan-demo' }
   | null;

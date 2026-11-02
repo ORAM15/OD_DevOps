@@ -12,7 +12,7 @@
 
 ## Save schema and map
 
-The playable grid is 17 by 17 with a world tile size of 4. Save schema 7 migrates earlier saves from the former 12 by 12 grid: schema 5 and earlier non-headquarters coordinates receive a two-tile offset, and the headquarters is centered at coordinate (8, 8). Schema 6 already uses expanded coordinates; schema 7 adds Data and Containers balances without shifting those coordinates again. Local migrations are written immediately; authenticated migrations are written to the owner document.
+The playable grid is 17 by 17 with a world tile size of 4. Save schema 8 migrates earlier saves from the former 12 by 12 grid: schema 5 and earlier non-headquarters coordinates receive a two-tile offset, and the headquarters is centered at coordinate (8, 8). Schema 6 already uses expanded coordinates; schema 7 adds Data and Containers balances, and schema 8 adds private local-demo clan state without shifting those coordinates again. Clan NPCs, invitations, roles, contributions, reputation, and activity are stored only in the player's save. There is no shared clan collection or cloud multiplayer service; cloud-mode controls keep the local demo disabled. Local migrations are written immediately; authenticated migrations are written to the owner document.
 
 ## Trust boundaries
 

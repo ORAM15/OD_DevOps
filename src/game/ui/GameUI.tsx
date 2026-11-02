@@ -5,6 +5,7 @@ import { ArrowRight, ArrowUpCircle, BookOpen, Bot, Box, CheckCircle2, Coins, Cpu
 import { cn } from '@/src/lib/utils';
 import { MentorSystem, MentorTeachingNote } from '@/src/game/ui/Mentor';
 import { OrchestrationModal } from '@/src/game/ui/OrchestrationModal';
+import { ClanDemoModal } from '@/src/game/ui/ClanDemoModal';
 import type { GameOverlay, LearningTab, OpenLearning } from '@/src/game/ui/overlay';
 import { EXPEDITION_RULES, SCOUT } from '@/src/game/content/definitions';
 import { evaluateExpedition, utcDayKey } from '@/src/game/state/activities';
@@ -46,7 +47,7 @@ function Resource({icon,title,value,tint}:{icon:React.ReactNode;title:string;val
   return <div className="resource-chip"><span className={`resource-icon ${tint}`}>{icon}</span><span><small>{title}</small><strong>{value}</strong></span></div>;
 }
 
-function BuildMenu({onOpenBuildings,onOpenLearning,onOpenEconomy}:{onOpenBuildings:()=>void;onOpenLearning:OpenLearning;onOpenEconomy:()=>void}) {
+function BuildMenu({onOpenBuildings,onOpenLearning,onOpenEconomy,onOpenClan}:{onOpenBuildings:()=>void;onOpenLearning:OpenLearning;onOpenEconomy:()=>void;onOpenClan:()=>void}) {
   const placing = useGame((s) => s.placing);
   const cancelPlacement = useGame((s) => s.cancelPlacement);
   const buildings = useGame((s) => s.buildings);
@@ -62,11 +63,12 @@ function BuildMenu({onOpenBuildings,onOpenLearning,onOpenEconomy}:{onOpenBuildin
       {placing ? <button className="build-option ready chosen" onClick={cancelPlacement}><span className="pipeline-illustration"><X size={19}/></span><span className="build-copy"><b>Cancel placement</b><small>Return to village mode</small></span></button> : <button className="build-option ready" onClick={onOpenBuildings}><span className="pipeline-illustration"><Hammer size={19}/></span><span className="build-copy"><b>Building catalogue</b><small>Structures, costs, and prerequisites</small></span><ArrowRight size={15}/></button>}
       <button className="build-option ready" onClick={() => onOpenLearning(tab,currentChapter)}><span className="pipeline-illustration"><BookOpen size={19}/></span><span className="build-copy"><b>{CHAPTERS[currentChapter].title}</b><small>{lessonComplete ? challengeComplete ? quizPassed ? 'Chapter learning complete' : 'Quiz is next' : 'Practical challenge is next' : 'Lesson and objectives'}</small></span><ArrowRight size={15}/></button>
       <button type="button" className="village-tip economy-shortcut" onClick={onOpenEconomy}><Trees size={18}/><span><b>Farm &amp; village orders</b><small>Grow crops, sell goods, and earn repeatable BuildPower.</small></span><ArrowRight size={14}/></button>
+      <button type="button" className="build-option ready clan-shortcut" onClick={onOpenClan}><span className="pipeline-illustration"><Users size={18}/></span><span className="build-copy"><b>ID Hunters</b><small>Local NPC demo clan · roles, invites, and resource contributions</small></span><ArrowRight size={14}/></button>
     </div>
   </section>;
 }
 
-function MissionPanel({onOpenLearning,onOpenBuildings,onOpenExpedition,onOpenRepositories,onOpenDocker}:{onOpenLearning:OpenLearning;onOpenBuildings:()=>void;onOpenExpedition:()=>void;onOpenRepositories:()=>void;onOpenDocker:()=>void}) {
+function MissionPanel({onOpenLearning,onOpenBuildings,onOpenExpedition,onOpenRepositories,onOpenDocker,onOpenClan}:{onOpenLearning:OpenLearning;onOpenBuildings:()=>void;onOpenExpedition:()=>void;onOpenRepositories:()=>void;onOpenDocker:()=>void;onOpenClan:()=>void}) {
   const buildings = useGame((s) => s.buildings);
   const hq = headquartersLevel(buildings);
   const chapter: ChapterId = hq >= 3 ? 'docker' : hq >= 2 ? 'cicd' : 'git';
@@ -127,6 +129,7 @@ function MissionPanel({onOpenLearning,onOpenBuildings,onOpenExpedition,onOpenRep
     </div>
     <button type="button" className="expedition-open-button repository-open-button" onClick={onOpenRepositories}><GitBranch size={14}/><span><b>Repository Network</b><small>Fork educational demo repositories · game simulation</small></span><ArrowRight size={14}/></button>
     {buildings.some((building)=>building.type==='docker_yard'&&building.status==='active')&&<button type="button" className="expedition-open-button repository-open-button" onClick={onOpenDocker}><Box size={14}/><span><b>Docker Yard</b><small>Build images and run training containers · simulation</small></span><ArrowRight size={14}/></button>}
+    <button type="button" className="expedition-open-button repository-open-button" onClick={onOpenClan}><Users size={14}/><span><b>ID Hunters demo clan</b><small>NPC roles, invitations, and local resource contributions</small></span><ArrowRight size={14}/></button>
     <button type="button" className="expedition-open-button" onClick={onOpenExpedition}><Swords size={14}/><span><b>Training &amp; expeditions</b><small>Optional repeatable single-player activity</small></span><ArrowRight size={14}/></button>
   </section>;
 }
@@ -566,10 +569,11 @@ export function GameUI({overlay,onOverlayChange}:GameUIProps) {
   const openOrchestration=React.useCallback(()=>onOverlayChange({type:'orchestration'}),[onOverlayChange]);
   const openRepositories=React.useCallback(()=>onOverlayChange({type:'repository-network'}),[onOverlayChange]);
   const openDocker=React.useCallback(()=>onOverlayChange({type:'docker-yard'}),[onOverlayChange]);
+  const openClan=React.useCallback(()=>onOverlayChange({type:'clan-demo'}),[onOverlayChange]);
   return <div className="village-ui"><ResourceBar/>
     <div className="left-rail"><div className="season-badge"><span>✦</span><b>SEASON 01</b><small>GREENFIELD</small></div><div className="world-note"><Trees size={15}/> Meadow biome</div><div className="world-note"><Zap size={14}/> {chapterProgress[activeChapter].lessonCompleted?'Lesson learned':`Chapter ${CHAPTERS[activeChapter].headquartersLevel} active`}</div></div>
     <div className="right-rail">{rightPanel==='inspection'&&selectedId?<BuildingInspector onOpenLearning={openLearning} onOpenEconomy={openEconomy} onOpenOrchestration={openOrchestration} onOpenDocker={openDocker} onShowRoadmap={()=>setRightPanel('roadmap')}/>:<TechPanel onOpenLearning={openLearning} onShowInspection={()=>setRightPanel('inspection')}/>}<FocusButton/></div>
-    <div className="bottom-ui"><MentorSystem overlay={overlay} onOverlayChange={onOverlayChange} onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenEconomy={openEconomy} onOpenExpedition={openExpedition}/><BuildMenu onOpenBuildings={openBuildings} onOpenLearning={openLearning} onOpenEconomy={openEconomy}/><MissionPanel onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenExpedition={openExpedition} onOpenRepositories={openRepositories} onOpenDocker={openDocker}/></div>
+    <div className="bottom-ui"><MentorSystem overlay={overlay} onOverlayChange={onOverlayChange} onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenEconomy={openEconomy} onOpenExpedition={openExpedition}/><BuildMenu onOpenBuildings={openBuildings} onOpenLearning={openLearning} onOpenEconomy={openEconomy} onOpenClan={openClan}/><MissionPanel onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenExpedition={openExpedition} onOpenRepositories={openRepositories} onOpenDocker={openDocker} onOpenClan={openClan}/></div>
     <div className="terrain-caption">OUTPOST 01 <span>•</span> {CHAPTERS[activeChapter].title.toUpperCase()}</div>
     {overlay?.type==='learning'&&<LearningModal initialTab={overlay.tab} initialChapter={overlay.chapter} onClose={closeOverlay}/>}
     {overlay?.type==='buildings'&&<BuildingCatalogModal onClose={closeOverlay}/>}
@@ -578,5 +582,6 @@ export function GameUI({overlay,onOverlayChange}:GameUIProps) {
     {overlay?.type==='orchestration'&&<OrchestrationModal onClose={closeOverlay}/>}
     {overlay?.type==='repository-network'&&<RepositoryNetworkModal onClose={closeOverlay}/>}
     {overlay?.type==='docker-yard'&&<DockerYardModal onClose={closeOverlay}/>}
+    {overlay?.type==='clan-demo'&&<ClanDemoModal onClose={closeOverlay} onOpenRepositories={openRepositories}/>}
   </div>;
 }

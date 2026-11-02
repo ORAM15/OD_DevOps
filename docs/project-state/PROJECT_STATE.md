@@ -20,4 +20,4 @@
 
 ## Current validation state
 
-`npm ci`, `npm run lint`, `npm test` (34 tests), `npm run build`, and `npm audit` pass. Development and production HTTP smoke checks pass, including Docker Yard UI delivery from the production bundle. Browser walkthrough, Docker daemon build, Firestore emulator verification, and Jenkins execution remain unverified. Clan membership remains incomplete. The main JavaScript chunk remains above Vite's advisory size threshold. See `VALIDATION_RECORD.md` for evidence and `docs/FEATURES.md` for remaining feature gaps.
+`npm ci`, `npm run lint`, `npm test` (37 tests), `npm run build`, and `npm audit` pass. Development and production HTTP smoke checks pass, including Docker Yard UI delivery from the production bundle. The active game includes a local-only NPC clan demo; live multi-user clan membership, communication, and rankings are not configured. Browser walkthrough, Docker daemon build, Firestore emulator verification, and Jenkins execution remain unverified. The main JavaScript chunk remains above Vite's advisory size threshold. See `VALIDATION_RECORD.md` for evidence and `docs/FEATURES.md` for remaining feature gaps.

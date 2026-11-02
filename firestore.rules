@@ -2,7 +2,7 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     // The active 3D game stores one private save document per authenticated player.
-    // Clan records are not currently implemented in this collection model.
+    // Shared clan records are not implemented in this collection model.
     match /slice1_players/{userId} {
       function isOwner() {
         return request.auth != null && request.auth.uid == userId;
@@ -24,7 +24,10 @@ service cloud.firestore {
 
       function validGameSave(data) {
         return data.keys().hasOnly([
-            'schemaVersion', 'buildPower', 'gold', 'elixir', 'data', 'containers', 'lastProductionAt', 'xp', 'buildings',
+            'schemaVersion', 'buildPower', 'gold', 'elixir', 'data', 'containers',
+            'clanDemoJoined', 'clanDemoRoster', 'clanDemoOfficers', 'clanDemoInvites',
+            'clanDemoContributions', 'clanDemoReputation', 'clanDemoActivityLog',
+            'lastProductionAt', 'xp', 'buildings',
             'missionGitComplete', 'missionGitClaimed', 'techCiCdRevealed', 'missionCicdComplete',
             'missionCicdClaimed', 'guideStep', 'chapterProgress', 'scouts', 'scoutTrainingUntil',
             'expeditionCompletions', 'expeditionAttemptsToday', 'expeditionDay', 'lastExpeditionAt',
@@ -34,12 +37,32 @@ service cloud.firestore {
             'builderAiPriority', 'builderActivityLog', 'activeRepositoryFork', 'forkedRepositories',
             'activeContainerImageBuild', 'containerImages', 'runningContainers', 'containerActivityLog'
           ])
-          && data.schemaVersion == 7
+          && data.schemaVersion == 8
           && data.buildPower is number && data.buildPower >= 0 && data.buildPower <= 1000000000
           && data.gold is number && data.gold >= 0 && data.gold <= 1000000000
           && data.elixir is number && data.elixir >= 0 && data.elixir <= 1000000000
           && data.data is number && data.data >= 0 && data.data <= 1000000000
           && data.containers is int && data.containers >= 0 && data.containers <= 1000000
+          && data.clanDemoJoined is bool
+          && data.clanDemoRoster is list && data.clanDemoRoster.size() <= 4
+          && data.clanDemoRoster.hasOnly(['branch_guide', 'release_coach', 'patch_helper', 'quality_bot'])
+          && data.clanDemoOfficers is list && data.clanDemoOfficers.size() <= 4
+          && data.clanDemoOfficers.hasOnly(['branch_guide', 'release_coach', 'patch_helper', 'quality_bot'])
+          && data.clanDemoRoster.hasAll(data.clanDemoOfficers)
+          && data.clanDemoInvites is map
+          && data.clanDemoInvites.keys().hasOnly(['branch_guide', 'release_coach', 'patch_helper', 'quality_bot'])
+          && (!data.clanDemoInvites.keys().hasAny(['branch_guide']) || data.clanDemoInvites.branch_guide in ['pending', 'accepted', 'declined'])
+          && (!data.clanDemoInvites.keys().hasAny(['release_coach']) || data.clanDemoInvites.release_coach in ['pending', 'accepted', 'declined'])
+          && (!data.clanDemoInvites.keys().hasAny(['patch_helper']) || data.clanDemoInvites.patch_helper in ['pending', 'accepted', 'declined'])
+          && (!data.clanDemoInvites.keys().hasAny(['quality_bot']) || data.clanDemoInvites.quality_bot in ['pending', 'accepted', 'declined'])
+          && data.clanDemoContributions is map
+          && data.clanDemoContributions.keys().hasOnly(['buildPower', 'data', 'containers'])
+          && data.clanDemoContributions.keys().hasAll(['buildPower', 'data', 'containers'])
+          && data.clanDemoContributions.buildPower is int && data.clanDemoContributions.buildPower >= 0 && data.clanDemoContributions.buildPower <= 1000000000
+          && data.clanDemoContributions.data is int && data.clanDemoContributions.data >= 0 && data.clanDemoContributions.data <= 1000000000
+          && data.clanDemoContributions.containers is int && data.clanDemoContributions.containers >= 0 && data.clanDemoContributions.containers <= 1000000000
+          && data.clanDemoReputation is int && data.clanDemoReputation >= 0 && data.clanDemoReputation <= 1000000000
+          && data.clanDemoActivityLog is list && data.clanDemoActivityLog.size() <= 12
           && data.xp is number && data.xp >= 0 && data.xp <= 1000000000
           && data.buildings is list && data.buildings.size() <= 16
           && data.buildings.size() >= 1

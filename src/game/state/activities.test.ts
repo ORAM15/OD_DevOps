@@ -161,10 +161,14 @@ test('schema migration preserves legacy progress and initializes the optional ac
 
   const gitAt = { ...git, gridX: 10, gridY: 12 };
   const yardAt = { id: 'yard-schema-six', type: 'docker_yard' as const, gridX: 8, gridY: 4, level: 1, status: 'active' as const, underConstructionUntil: null, constructionDuration: null };
-  const schemaSix = normalizeSave({ schemaVersion: 6, data: 120, containers: 2, buildings: [initial.buildings[0], gitAt, yardAt] }, initial);
+  const schemaSix = normalizeSave({ schemaVersion: 6, buildings: [initial.buildings[0], gitAt, yardAt] }, initial);
   assert.deepEqual([schemaSix.buildings[1].gridX, schemaSix.buildings[1].gridY], [10, 12], 'schema-6 expanded-world coordinates do not receive the legacy offset twice');
-  assert.equal(schemaSix.data, 120);
-  assert.equal(schemaSix.containers, 2);
+  assert.equal(schemaSix.data, 0, 'schema-6 saves receive empty Data because the resource was introduced later');
+  assert.equal(schemaSix.containers, 0, 'schema-6 saves receive empty container credits because the resource was introduced later');
+  const schemaSeven = normalizeSave({ schemaVersion: 7, data: 120, containers: 2, buildings: [initial.buildings[0], gitAt, yardAt] }, initial);
+  assert.deepEqual([schemaSeven.buildings[1].gridX, schemaSeven.buildings[1].gridY], [10, 12], 'schema-7 expanded-world coordinates do not receive the legacy offset twice');
+  assert.equal(schemaSeven.data, 120);
+  assert.equal(schemaSeven.containers, 2);
   assert.equal(normalizeSave({ schemaVersion: 6, buildings: [initial.buildings[0]] }, initial).data, 0, 'older saves receive empty DevOps balances');
 
   const migratedAgain = normalizeSave(oldSave, initial);
