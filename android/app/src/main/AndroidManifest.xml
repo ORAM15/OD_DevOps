@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Manifest for the Clashing DevTools 3D Android app.
+
+  Permissions requested (syllabus item 8):
+  - POST_NOTIFICATIONS: runtime permission, asked once in MainActivity.
+    The ProductionService posts a foreground notification with each tick.
+  - FOREGROUND_SERVICE / FOREGROUND_SERVICE_DATA_SYNC: normal permissions
+    for the ProductionService (a foreground service, Android 14+).
+  - INTERNET: only for the web game's Firebase reachability check; the
+    game itself runs from bundled assets in local demo mode. No sign-in
+    is performed inside the app.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
+    <application
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.ClashingDevTools3D">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".ChapterDetailActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity" />
+
+        <service
+            android:name=".service.ProductionService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+    </application>
+</manifest>

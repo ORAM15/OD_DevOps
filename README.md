@@ -28,6 +28,17 @@ npm test
 npm run build
 ```
 
+## Android app (Mobile App Development mini project)
+
+A native Android app (Kotlin, `android/`) hosts this web game in a WebView
+and wraps it in native Dashboard / Learn / Missions / Profile screens, with
+SQLite storage, a foreground ProductionService, and a runtime notification
+permission — the four layout types, Fragment + Intent, SQLite, Service and
+permissions from the course syllabus. See
+[`android/README.md`](android/README.md) for setup, the syllabus map, and
+the demo script. Build the web bundle for it first with
+`npm run build:android`; the normal web build is unaffected.
+
 Run the Firestore owner and save-validation tests with the local emulator:
 
 ```sh
