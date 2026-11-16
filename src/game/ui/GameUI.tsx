@@ -544,7 +544,6 @@ function BuildingCatalogModal({onClose}:{onClose:()=>void}) {
 function BuildingInspector({onOpenLearning,onOpenEconomy,onOpenOrchestration,onOpenDocker,onShowRoadmap}:{onOpenLearning:OpenLearning;onOpenEconomy:()=>void;onOpenOrchestration:()=>void;onOpenDocker:()=>void;onShowRoadmap:()=>void}) {
   const selectedId=useGame((s)=>s.selectedId);
   const buildings=useGame((s)=>s.buildings);
-  const clearSelection=useGame((s)=>s.select);
   const upgrade=useGame((s)=>s.upgradeHeadquarters);
   const upgradeBuilding=useGame((s)=>s.upgradeBuilding);
   const chapterProgress=useGame((s)=>s.chapterProgress);
@@ -562,7 +561,7 @@ function BuildingInspector({onOpenLearning,onOpenEconomy,onOpenOrchestration,onO
   const elixirRate=buildings.filter((b)=>b.type==='elixir_collector'&&b.status==='active').reduce((total,item)=>total+item.level,0);
   const buildingUpgradeCost=building.level<BUILDING_UPGRADE_RULES.maxLevel?{buildPower:BUILDING_UPGRADE_RULES.buildPowerPerLevel*building.level,gold:BUILDING_UPGRADE_RULES.goldPerLevel*building.level}:null;
   return <aside className="inspector-card">
-    <div className="inspector-heading"><div><small>BUILDING INSPECTION</small><strong>{hq?'Main Repository · Headquarters':definition?.name}</strong></div><button onClick={()=>clearSelection(null)} aria-label="Close building inspection"><X size={15}/></button></div>
+    <div className="inspector-heading"><div><small>BUILDING INSPECTION</small><strong>{hq?'Main Repository · Headquarters':definition?.name}</strong></div></div>
     <p>{hq?'Permanent village headquarters and chapter progression authority.':definition?.purpose}</p>
     <div className="inspector-status">{hq?`Headquarters level ${building.level}`:building.status==='queued'?`In builder queue${building.pendingUpgradeLevel?` - Upgrade to level ${building.pendingUpgradeLevel}`:''}`:building.status==='constructing'?building.pendingUpgradeLevel?`Upgrading to level ${building.pendingUpgradeLevel}`:'Under construction':`Online · Level ${building.level}`}</div>
     {!hq&&definition?.produces&&<small className="inspector-stat">Produces +{(definition.productionPerSecond??0)*building.level}/second at this level. Current village rate: +{definition.produces==='gold'?goldRate:elixirRate}/second.</small>}

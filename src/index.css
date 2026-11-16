@@ -92,6 +92,7 @@
    right icon rail so the rail stays usable while a panel is open. */
 .side-panel{position:absolute;right:23px;top:270px;bottom:18px;width:min(360px,calc(100vw - 46px));overflow-y:auto;overscroll-behavior:contain;padding:4px;box-sizing:border-box;pointer-events:auto;z-index:8}
 .side-panel .tech-card,.side-panel .mission-card,.side-panel .inspector-card{width:100%;box-sizing:border-box}
+.side-panel .inspector-heading{padding-right:34px}
 .side-panel .mission-card{max-height:none}
 .side-panel-close{position:sticky;top:0;float:right;z-index:2;width:30px;height:30px;display:grid;place-items:center;margin:0 0 -30px;border:1px solid #e5dfcc;border-radius:9px;background:#fffdf6;color:#7f806d;cursor:pointer}
 
