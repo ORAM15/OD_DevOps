@@ -122,7 +122,13 @@ function SettingsPanel() {
   const fileRef = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => {
     if (!armingReset) return;
-    const timer = window.setTimeout(() => setArmingReset(false), 5000);
+    // A slow second tap must not silently fail: give the player 10 s, and
+    // clear the stale confirm note when the window lapses so the panel
+    // never says "tap again" while the button has gone back to "Reset village".
+    const timer = window.setTimeout(() => {
+      setArmingReset(false);
+      setFeedback((current) => (current.startsWith('Tap again to confirm') ? '' : current));
+    }, 10000);
     return () => window.clearTimeout(timer);
   }, [armingReset]);
   const savedLabel = lastSavedAt ? new Date(lastSavedAt).toLocaleTimeString() : null;
