@@ -599,6 +599,7 @@ function OpponentsModal({onClose,onOpenBattle}:{onClose:()=>void;onOpenBattle:()
   const trophies = useGame((s) => s.infiltrationTrophies);
   const army = useGame((s) => s.army);
   const startBattle = useGame((s) => s.startBattle);
+  const markOpponentSearched = useGame((s) => s.markOpponentSearched);
   const [query, setQuery] = React.useState('');
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [battleFeedback, setBattleFeedback] = React.useState('');
@@ -618,7 +619,7 @@ function OpponentsModal({onClose,onOpenBattle}:{onClose:()=>void;onOpenBattle:()
           {results.length === 0 ? <div className="economy-gate"><h3>No rival found</h3><p>Try a different ID or name. Demo IDs run from CDT-1001 to CDT-1006.</p></div>
           : <div className="economy-inventory-list"><strong>{results.length} rival{results.length === 1 ? '' : 's'}</strong>{results.map((player) => {
             const playerLoot = opponentLoot(player);
-            return <div key={player.id}><span><b>{player.name}</b> · {player.id} · LV {player.level} · TH {player.townhallLevel} · {player.trophies} trophies · {opponentDefenses(player)} defenses · loot {playerLoot.gold} Gold / {playerLoot.elixir} Elixir</span><button type="button" onClick={() => setSelectedId(player.id)}>Inspect</button></div>;
+            return <div key={player.id}><span><b>{player.name}</b> · {player.id} · LV {player.level} · TH {player.townhallLevel} · {player.trophies} trophies · {opponentDefenses(player)} defenses · loot {playerLoot.gold} Gold / {playerLoot.elixir} Elixir</span><button type="button" onClick={() => { setSelectedId(player.id); markOpponentSearched(); }}>Inspect</button></div>;
           })}</div>}
         </>
         : <>
@@ -939,7 +940,7 @@ export function GameUI({overlay,onOverlayChange}:GameUIProps) {
       {panel==='settings'&&<SettingsPanel/>}
     </aside>}
     <div className="bottom-ui"><BuildMenu onOpenBuildings={openBuildings} onOpenLearning={openLearning} onOpenEconomy={openEconomy} onOpenClan={openClan} onOpenArmy={openArmy} onOpenOpponents={openOpponents}/></div>
-    <div className="mentor-slot"><MentorSystem overlay={overlay} onOverlayChange={onOverlayChange} onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenEconomy={openEconomy} onOpenExpedition={openExpedition}/></div>
+    <div className="mentor-slot"><MentorSystem overlay={overlay} onOverlayChange={onOverlayChange} onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenEconomy={openEconomy} onOpenExpedition={openExpedition} onOpenArmy={openArmy} onOpenOpponents={openOpponents}/></div>
     <div className="terrain-caption">OUTPOST 01 <span>•</span> {CHAPTERS[activeChapter].title.toUpperCase()}</div>
     {overlay?.type==='learning'&&<LearningModal initialTab={overlay.tab} initialChapter={overlay.chapter} onClose={closeOverlay}/>}
     {overlay?.type==='buildings'&&<BuildingCatalogModal onClose={closeOverlay}/>}
