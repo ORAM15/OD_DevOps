@@ -240,11 +240,16 @@ interface SliceState extends PersistShape {
   placing: SliceBuildingType | null;
   selectedId: string | null;
   focusRequested: number; // increment to ask the camera to re-frame
+  lastSavedAt: number | null; // session-only save status, never persisted
+  saveError: string | null; // session-only save status, never persisted
 
   // lifecycle
   init: (userId: string) => Promise<void>;
   initDemo: () => void;
   persist: () => void;
+  exportSaveJson: () => string;
+  importSaveJson: (json: string) => string | null;
+  resetVillage: () => Promise<void>;
 
   // player actions
   advanceIntro: () => void;
@@ -685,11 +690,13 @@ function readLocalSave(): PersistShape {
   }
 }
 
-function writeLocalSave(state: SliceState) {
+function writeLocalSave(state: SliceState): boolean {
   try {
     globalThis.localStorage?.setItem(LOCAL_SAVE_KEY, JSON.stringify(serialize(state)));
+    return true;
   } catch (error) {
     console.warn('Local save is unavailable; progress will remain for this session.', error);
+    return false;
   }
 }
 
@@ -838,6 +845,8 @@ export const useGame = create<SliceState>((set, get) => ({
   placing: null,
   selectedId: null,
   focusRequested: 0,
+  lastSavedAt: null,
+  saveError: null,
   ...makeInitial(),
 
   init: (userId: string) => {
@@ -898,7 +907,7 @@ export const useGame = create<SliceState>((set, get) => ({
     const saved = readLocalSave();
     set({ userId: null, localMode: true, loaded: true, placing: null, selectedId: null, claimPending: false, actionPending: false, ...saved });
     // Persist schema upgrades immediately so local migrations are only committed once.
-    writeLocalSave(get());
+    if (writeLocalSave(get())) set({ lastSavedAt: Date.now(), saveError: null });
     lastProductionPersistAt = Date.now();
     get().tick();
   },
@@ -906,7 +915,8 @@ export const useGame = create<SliceState>((set, get) => ({
   persist: () => {
     const s = get();
     if (s.localMode || !s.userId) {
-      writeLocalSave(s);
+      if (writeLocalSave(s)) set({ lastSavedAt: Date.now(), saveError: null });
+      else set({ saveError: 'Local save is unavailable in this browser.' });
       return;
     }
     const userId = s.userId;
@@ -914,14 +924,86 @@ export const useGame = create<SliceState>((set, get) => ({
     const previous = persistQueues.get(userId) ?? Promise.resolve();
     const next = previous.catch(() => undefined).then(async () => {
       const { db } = await import('@/src/lib/firebase');
-      return setDoc(doc(db, 'slice1_players', userId), payload, { merge: true });
+      await setDoc(doc(db, 'slice1_players', userId), payload, { merge: true });
+      set({ lastSavedAt: Date.now(), saveError: null });
     });
     persistQueues.set(userId, next);
     void next.catch((error: unknown) => {
       console.warn('Cloud save unavailable; continuing with a local save.', error);
-      set({ userId: null, localMode: true });
+      set({ userId: null, localMode: true, saveError: 'Cloud save failed — playing on a local save.' });
       writeLocalSave(get());
     });
+  },
+
+  exportSaveJson: () => JSON.stringify(serialize(get()), null, 2),
+
+  importSaveJson: (json) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(json);
+    } catch {
+      return 'That file is not valid JSON. Nothing was changed.';
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return 'That file does not contain a village save. Nothing was changed.';
+    }
+    const fresh = normalizeSave(parsed as Partial<PersistShape>, makeInitial());
+    const state = get();
+    set({
+      ...fresh,
+      userId: state.userId,
+      localMode: state.localMode,
+      loaded: true,
+      placing: null,
+      selectedId: null,
+      claimPending: false,
+      actionPending: false,
+    });
+    lastProductionPersistAt = Date.now();
+    get().persist();
+    get().tick();
+    return null;
+  },
+
+  resetVillage: async () => {
+    const state = get();
+    initGeneration += 1;
+    initRequests.clear();
+    // Drain any queued cloud write first, so a stale payload cannot land
+    // after the reset and resurrect the old village.
+    if (state.userId) {
+      await (persistQueues.get(state.userId) ?? Promise.resolve()).catch(() => undefined);
+      persistQueues.delete(state.userId);
+    }
+    const fresh = makeInitial();
+    if (!state.localMode && state.userId) {
+      // Firestore rules deny delete, so a cloud reset overwrites the doc
+      // with a fresh village instead of deleting it.
+      try {
+        const { db } = await import('@/src/lib/firebase');
+        await setDoc(doc(db, 'slice1_players', state.userId), fresh);
+      } catch {
+        set({ saveError: 'Could not reset the cloud save. Your village was not changed.' });
+        return;
+      }
+    } else {
+      try { globalThis.localStorage?.removeItem(LOCAL_SAVE_KEY); } catch { /* Fresh state still applies in-memory. */ }
+    }
+    set({
+      ...fresh,
+      userId: state.userId,
+      localMode: state.localMode,
+      loaded: true,
+      placing: null,
+      selectedId: null,
+      claimPending: false,
+      actionPending: false,
+      lastSavedAt: Date.now(),
+      saveError: null,
+    });
+    lastProductionPersistAt = Date.now();
+    get().persist();
+    get().tick();
   },
 
   advanceIntro: () => {

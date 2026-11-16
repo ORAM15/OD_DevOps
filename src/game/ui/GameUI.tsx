@@ -92,6 +92,83 @@ function RotateHint() {
   return <div className="rotate-hint" role="status"><Rotate3D size={14}/><span>Tip: rotate your phone for a wider village, like Clash of Clans</span><button type="button" onClick={dismiss} aria-label="Dismiss rotate tip"><X size={13}/></button></div>;
 }
 
+function RailHint({ panel }: { panel: string }) {
+  const [dismissed, setDismissed] = React.useState(() => {
+    try { return window.localStorage.getItem('cdt-rail-hint-dismissed') === '1'; } catch { return false; }
+  });
+  React.useEffect(() => {
+    if (panel !== 'none' && !dismissed) {
+      try { window.localStorage.setItem('cdt-rail-hint-dismissed', '1'); } catch { /* Hint stays for this session only. */ }
+      setDismissed(true);
+    }
+  }, [panel, dismissed]);
+  if (dismissed) return null;
+  const dismiss = () => {
+    try { window.localStorage.setItem('cdt-rail-hint-dismissed', '1'); } catch { /* Hint stays for this session only. */ }
+    setDismissed(true);
+  };
+  return <div className="rail-hint" role="status"><span>Roadmap &amp; missions live here</span><button type="button" onClick={dismiss} aria-label="Dismiss hint"><X size={13}/></button></div>;
+}
+
+function SettingsPanel() {
+  const localMode = useGame((s) => s.localMode);
+  const lastSavedAt = useGame((s) => s.lastSavedAt);
+  const saveError = useGame((s) => s.saveError);
+  const exportSaveJson = useGame((s) => s.exportSaveJson);
+  const importSaveJson = useGame((s) => s.importSaveJson);
+  const resetVillage = useGame((s) => s.resetVillage);
+  const [feedback, setFeedback] = React.useState('');
+  const [armingReset, setArmingReset] = React.useState(false);
+  const fileRef = React.useRef<HTMLInputElement>(null);
+  React.useEffect(() => {
+    if (!armingReset) return;
+    const timer = window.setTimeout(() => setArmingReset(false), 5000);
+    return () => window.clearTimeout(timer);
+  }, [armingReset]);
+  const savedLabel = lastSavedAt ? new Date(lastSavedAt).toLocaleTimeString() : null;
+  const downloadExport = () => {
+    const blob = new Blob([exportSaveJson()], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'clashing-devtools-save.json';
+    link.click();
+    URL.revokeObjectURL(url);
+    setFeedback('Save file downloaded.');
+  };
+  const handleImportFile = async (file: File | undefined) => {
+    if (!file) return;
+    const text = await file.text();
+    const error = importSaveJson(text);
+    setFeedback(error ?? 'Save imported. Welcome back, Architect.');
+  };
+  const handleReset = async () => {
+    if (!armingReset) {
+      setArmingReset(true);
+      setFeedback('Tap again to confirm: this erases the village and starts fresh.');
+      return;
+    }
+    setArmingReset(false);
+    setFeedback('Resetting…');
+    await resetVillage();
+    const after = useGame.getState();
+    setFeedback(after.saveError ?? 'Village reset. Fresh start — talk to Patch to begin the first sprint.');
+  };
+  return <aside className="settings-card">
+    <div className="settings-heading"><small>SETTINGS</small><strong>Save &amp; village</strong></div>
+    <div className="settings-status"><span>{localMode ? '● Local save' : '● Cloud save'}</span><span>{savedLabel ? `Saved ${savedLabel}` : 'Not saved yet this session'}</span></div>
+    {saveError && <div className="settings-error" role="alert">{saveError}</div>}
+    <p className="settings-note">Your village saves automatically. Export a copy to keep it safe, import one to restore it, or reset to start over.</p>
+    <div className="settings-actions">
+      <button type="button" className="secondary-action" onClick={downloadExport}>Export save file</button>
+      <button type="button" className="secondary-action" onClick={() => fileRef.current?.click()}>Import save file</button>
+      <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(event) => { void handleImportFile(event.target.files?.[0]); event.target.value = ''; }} />
+    </div>
+    <button type="button" className={armingReset ? 'danger-action armed' : 'danger-action'} onClick={() => { void handleReset(); }}>{armingReset ? 'Tap again to confirm reset' : 'Reset village'}</button>
+    {feedback && <div className="settings-feedback" role="status">{feedback}</div>}
+  </aside>;
+}
+
 function MissionPanel({onOpenLearning,onOpenBuildings,onOpenExpedition,onOpenRepositories,onOpenDocker,onOpenClan}:{onOpenLearning:OpenLearning;onOpenBuildings:()=>void;onOpenExpedition:()=>void;onOpenRepositories:()=>void;onOpenDocker:()=>void;onOpenClan:()=>void}) {
   const buildings = useGame((s) => s.buildings);
   const hq = headquartersLevel(buildings);
@@ -600,7 +677,7 @@ export function GameUI({overlay,onOverlayChange}:GameUIProps) {
   // to be permanently on screen and cover the village. Now they open on
   // demand beside the village (desktop) or as a bottom sheet (mobile),
   // and the village stays visible the whole time.
-  const [panel,setPanel]=React.useState<'none'|'roadmap'|'missions'|'inspection'>('none');
+  const [panel,setPanel]=React.useState<'none'|'roadmap'|'missions'|'inspection'|'settings'>('none');
   React.useEffect(()=>{ if(selectedId) setPanel('inspection'); else setPanel((current)=> current==='inspection' ? 'none' : current); },[selectedId]);
   const dailyMissionDay=useGame((s)=>s.dailyMissionDay);
   const dailyMissionProgress=useGame((s)=>s.dailyMissionProgress);
@@ -633,13 +710,16 @@ export function GameUI({overlay,onOverlayChange}:GameUIProps) {
     <div className="right-rail">
       <button type="button" className={cn('rail-button',panel==='roadmap'&&'active')} onClick={()=>setPanel(panel==='roadmap'?'none':'roadmap')} aria-label="DevOps roadmap" title="DevOps roadmap"><Workflow size={18}/></button>
       <button type="button" className={cn('rail-button',panel==='missions'&&'active')} onClick={()=>setPanel(panel==='missions'?'none':'missions')} aria-label="Missions and builders" title="Missions and builders"><Gift size={18}/>{unclaimedMissions>0&&<i className="rail-badge">{unclaimedMissions}</i>}</button>
+      <button type="button" className={cn('rail-button',panel==='settings'&&'active')} onClick={()=>setPanel(panel==='settings'?'none':'settings')} aria-label="Settings and save" title="Settings and save"><Settings2 size={18}/></button>
       <FocusButton/>
     </div>
+    <RailHint panel={panel}/>
     {panel!=='none'&&<aside className="side-panel" aria-label="Village panel">
       <button type="button" className="side-panel-close" onClick={closePanel} aria-label="Close panel"><X size={16}/></button>
       {panel==='roadmap'&&<TechPanel onOpenLearning={openLearning} onShowInspection={()=>setPanel('inspection')}/>}
       {panel==='missions'&&<MissionPanel onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenExpedition={openExpedition} onOpenRepositories={openRepositories} onOpenDocker={openDocker} onOpenClan={openClan}/>}
       {panel==='inspection'&&selectedId&&<BuildingInspector onOpenLearning={openLearning} onOpenEconomy={openEconomy} onOpenOrchestration={openOrchestration} onOpenDocker={openDocker} onShowRoadmap={()=>setPanel('roadmap')}/>}
+      {panel==='settings'&&<SettingsPanel/>}
     </aside>}
     <div className="bottom-ui"><BuildMenu onOpenBuildings={openBuildings} onOpenLearning={openLearning} onOpenEconomy={openEconomy} onOpenClan={openClan}/></div>
     <div className="mentor-slot"><MentorSystem overlay={overlay} onOverlayChange={onOverlayChange} onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenEconomy={openEconomy} onOpenExpedition={openExpedition}/></div>

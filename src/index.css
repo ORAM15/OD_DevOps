@@ -138,3 +138,21 @@
   .side-panel{left:auto;right:78px;top:64px;bottom:8px;width:min(380px,46vw);max-height:none;border-radius:16px}
   .left-rail{display:none}
 }
+
+/* Settings panel (2026-11-16): save status, export/import, reset. */
+.settings-card{background:#fffdf6;border:1px solid #e5dfcc;border-radius:16px;padding:14px;box-shadow:0 8px 30px rgba(73,108,73,.16);color:#5c5d4b}
+.settings-heading small{display:block;font-size:9px;letter-spacing:.14em;color:#8b8877;font-weight:900}
+.settings-heading strong{font-size:15px;color:#4c4f3c}
+.settings-status{display:flex;justify-content:space-between;gap:8px;margin:10px 0 6px;font-size:11px;font-weight:800}
+.settings-note{font-size:11px;line-height:1.5;color:#8b8877;margin:6px 0 10px}
+.settings-error{background:#fbe9e7;color:#a33d2e;border:1px solid #efc5bf;border-radius:9px;padding:8px;font-size:11px;font-weight:700;margin:6px 0}
+.settings-actions{display:flex;gap:8px}
+.settings-actions .secondary-action{flex:1}
+.danger-action{width:100%;margin-top:8px;padding:9px;border:1px solid #dfb0a6;border-radius:10px;background:#fff5f3;color:#a33d2e;font:900 11px Nunito,sans-serif;cursor:pointer}
+.danger-action.armed{background:#a33d2e;color:#fff}
+.settings-feedback{margin-top:8px;font-size:11px;font-weight:700;color:#617e50}
+
+/* One-time hint pointing at the rail (dismissed after first panel open). */
+.rail-hint{position:absolute;right:78px;top:118px;display:flex;align-items:center;gap:7px;padding:7px 10px;border-radius:999px;background:rgba(39,55,39,.82);color:#fffced;font-size:10px;font-weight:900;white-space:nowrap;pointer-events:auto;z-index:7}
+.rail-hint button{display:grid;place-items:center;border:0;background:transparent;color:#fffced;cursor:pointer}
+@media (max-width: 700px){.rail-hint{display:none}}
