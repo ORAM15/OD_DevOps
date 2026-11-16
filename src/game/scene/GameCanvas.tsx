@@ -68,12 +68,16 @@ function Rock({ position, scale = 1 }: { position: [number, number, number]; sca
 }
 
 function Props() {
+  // Every prop sits on the island (radius 52) but outside the 68x68
+  // buildable grid (|x| and |z| <= 34). The old coordinates were all at
+  // radius 57-68, so the trees, rocks, huts and lighthouse stood on
+  // water, floating off the island's edge.
   return <group>
-    {[[ -58, -20, 1.1],[-53, 34, 0.9],[-42, 54, 1.15],[-10, -58, 0.9],[18, -60, 1.05],[52, -28, 1.2],[57, 8, 0.95],[44, 46, 1.1],[0, 59, 0.95],[-60, 5, 1.1],[32, 58, 0.8]].map(([x,z,s],i) => <group key={i}><Tree position={[x, 0, z]} scale={s} /></group>)}
-    {[[ -44, -42],[-20, 57],[45, 42],[61, -12],[-62, 21],[24, -60]].map(([x,z],i) => <group key={i}><Rock position={[x, 0.2, z]} scale={0.8 + (i % 3) * 0.2} /></group>)}
-    <group position={[-53, 0, -2]}><mesh position={[0, 0.55, 0]}><cylinderGeometry args={[0.65,0.75,1.1,8]} /><meshStandardMaterial color="#d89b45" /></mesh><mesh position={[0,1.2,0]}><cylinderGeometry args={[0.68,0.68,0.12,8]} /><meshStandardMaterial color="#f2d078" /></mesh><mesh position={[0,1.3,0]}><cylinderGeometry args={[0.45,0.45,0.06,8]} /><meshStandardMaterial color="#b9e3e8" /></mesh></group>
-    <group position={[54,0,-2]}><mesh position={[0,0.5,0]}><boxGeometry args={[1.6,1,1.6]} /><meshStandardMaterial color="#bd824b" /></mesh><mesh position={[0,1.1,0]}><coneGeometry args={[1.35,1.1,4]} /><meshStandardMaterial color="#c95845" /></mesh></group>
-    <group position={[-1,0,-57]}><mesh position={[0,1.35,0]} castShadow><cylinderGeometry args={[0.1,0.12,2.7,8]} /><meshStandardMaterial color="#9e663b" /></mesh><mesh position={[0,2.85,0]}><coneGeometry args={[0.58,0.6,8]} /><meshStandardMaterial color="#f3d678" /></mesh><mesh position={[0,3.35,0]}><coneGeometry args={[0.34,0.5,8]} /><meshStandardMaterial color="#fff0b2" /></mesh></group>
+    {[[-40, -16, 1.1],[-38, 26, 0.9],[-28, 38, 1.15],[-14, -42, 0.9],[14, -42, 1.05],[40, -20, 1.2],[42, 6, 0.95],[30, 36, 1.1],[0, 44, 0.95],[-44, 4, 1.1],[22, 40, 0.8]].map(([x,z,s],i) => <group key={i}><Tree position={[x, 0, z]} scale={s} /></group>)}
+    {[[-36, -28],[-16, 42],[36, 28],[44, -10],[-44, 16],[20, -42]].map(([x,z],i) => <group key={i}><Rock position={[x, 0.2, z]} scale={0.8 + (i % 3) * 0.2} /></group>)}
+    <group position={[-38,0,-2]}><mesh position={[0, 0.55, 0]}><cylinderGeometry args={[0.65,0.75,1.1,8]} /><meshStandardMaterial color="#d89b45" /></mesh><mesh position={[0,1.2,0]}><cylinderGeometry args={[0.68,0.68,0.12,8]} /><meshStandardMaterial color="#f2d078" /></mesh><mesh position={[0,1.3,0]}><cylinderGeometry args={[0.45,0.45,0.06,8]} /><meshStandardMaterial color="#b9e3e8" /></mesh></group>
+    <group position={[38,0,-2]}><mesh position={[0,0.5,0]}><boxGeometry args={[1.6,1,1.6]} /><meshStandardMaterial color="#bd824b" /></mesh><mesh position={[0,1.1,0]}><coneGeometry args={[1.35,1.1,4]} /><meshStandardMaterial color="#c95845" /></mesh></group>
+    <group position={[-22,0,-38]}><mesh position={[0,1.35,0]} castShadow><cylinderGeometry args={[0.1,0.12,2.7,8]} /><meshStandardMaterial color="#9e663b" /></mesh><mesh position={[0,2.85,0]}><coneGeometry args={[0.58,0.6,8]} /><meshStandardMaterial color="#f3d678" /></mesh><mesh position={[0,3.35,0]}><coneGeometry args={[0.34,0.5,8]} /><meshStandardMaterial color="#fff0b2" /></mesh></group>
   </group>;
 }
 
