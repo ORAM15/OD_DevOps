@@ -47,6 +47,8 @@ function Resource({icon,title,value,tint}:{icon:React.ReactNode;title:string;val
   return <div className="resource-chip"><span className={`resource-icon ${tint}`}>{icon}</span><span><small>{title}</small><strong>{value}</strong></span></div>;
 }
 
+const CHAPTER_SHORT_NAME: Record<ChapterId, string> = { git: 'Git', cicd: 'CI/CD', docker: 'Docker' };
+
 function BuildMenu({onOpenBuildings,onOpenLearning,onOpenEconomy,onOpenClan}:{onOpenBuildings:()=>void;onOpenLearning:OpenLearning;onOpenEconomy:()=>void;onOpenClan:()=>void}) {
   const placing = useGame((s) => s.placing);
   const cancelPlacement = useGame((s) => s.cancelPlacement);
@@ -57,15 +59,37 @@ function BuildMenu({onOpenBuildings,onOpenLearning,onOpenEconomy,onOpenClan}:{on
   const challengeComplete = useGame((s) => s.chapterProgress[currentChapter].challengeCompleted);
   const quizPassed = useGame((s) => s.chapterProgress[currentChapter].quizPassed);
   const tab: LearningTab = !lessonComplete ? 'lesson' : !challengeComplete ? 'challenge' : 'quiz';
-  return <section className="build-dock">
-    <div className="dock-heading"><div><span className="dock-kicker">YOUR VILLAGE</span><strong>Build &amp; learn</strong></div><div className="camera-hint"><Rotate3D size={15}/> Drag to orbit <i/> Scroll to zoom</div></div>
-    <div className="build-options">
-      {placing ? <button className="build-option ready chosen" onClick={cancelPlacement}><span className="pipeline-illustration"><X size={19}/></span><span className="build-copy"><b>Cancel placement</b><small>Return to village mode</small></span></button> : <button className="build-option ready" onClick={onOpenBuildings}><span className="pipeline-illustration"><Hammer size={19}/></span><span className="build-copy"><b>Building catalogue</b><small>Structures, costs, and prerequisites</small></span><ArrowRight size={15}/></button>}
-      <button className="build-option ready" onClick={() => onOpenLearning(tab,currentChapter)}><span className="pipeline-illustration"><BookOpen size={19}/></span><span className="build-copy"><b>{CHAPTERS[currentChapter].title}</b><small>{lessonComplete ? challengeComplete ? quizPassed ? 'Chapter learning complete' : 'Quiz is next' : 'Practical challenge is next' : 'Lesson and objectives'}</small></span><ArrowRight size={15}/></button>
-      <button type="button" className="village-tip economy-shortcut" onClick={onOpenEconomy}><Trees size={18}/><span><b>Farm &amp; village orders</b><small>Grow crops, sell goods, and earn repeatable BuildPower.</small></span><ArrowRight size={14}/></button>
-      <button type="button" className="build-option ready clan-shortcut" onClick={onOpenClan}><span className="pipeline-illustration"><Users size={18}/></span><span className="build-copy"><b>ID Hunters</b><small>Local NPC demo clan · roles, invites, and resource contributions</small></span><ArrowRight size={14}/></button>
+  if (placing) return <section className="build-dock placing" aria-label="Placing a building">
+    <button type="button" className="dock-action cancel" onClick={cancelPlacement}><X size={19}/><span>Cancel placement</span></button>
+    <small>Tap a glowing tile to place the building</small>
+  </section>;
+  return <section className="build-dock" aria-label="Village actions">
+    <div className="dock-actions">
+      <button type="button" className="dock-action" onClick={onOpenBuildings}><Hammer size={20}/><span>Build</span></button>
+      <button type="button" className="dock-action" onClick={() => onOpenLearning(tab,currentChapter)}><BookOpen size={20}/><span>{CHAPTER_SHORT_NAME[currentChapter]}</span>{!quizPassed && <i className="dock-dot" aria-label="Chapter in progress"/>}</button>
+      <button type="button" className="dock-action" onClick={onOpenEconomy}><Trees size={20}/><span>Farm</span></button>
+      <button type="button" className="dock-action" onClick={onOpenClan}><Users size={20}/><span>Clan</span></button>
     </div>
   </section>;
+}
+
+function RotateHint() {
+  const [dismissed, setDismissed] = React.useState(() => {
+    try { return window.localStorage.getItem('cdt-rotate-hint-dismissed') === '1'; } catch { return false; }
+  });
+  const [portrait, setPortrait] = React.useState(() => typeof window !== 'undefined' && window.matchMedia('(orientation: portrait) and (max-width: 700px)').matches);
+  React.useEffect(() => {
+    const mq = window.matchMedia('(orientation: portrait) and (max-width: 700px)');
+    const onChange = () => setPortrait(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  if (dismissed || !portrait) return null;
+  const dismiss = () => {
+    try { window.localStorage.setItem('cdt-rotate-hint-dismissed', '1'); } catch { /* Hint stays for this session only. */ }
+    setDismissed(true);
+  };
+  return <div className="rotate-hint" role="status"><Rotate3D size={14}/><span>Tip: rotate your phone for a wider village, like Clash of Clans</span><button type="button" onClick={dismiss} aria-label="Dismiss rotate tip"><X size={13}/></button></div>;
 }
 
 function MissionPanel({onOpenLearning,onOpenBuildings,onOpenExpedition,onOpenRepositories,onOpenDocker,onOpenClan}:{onOpenLearning:OpenLearning;onOpenBuildings:()=>void;onOpenExpedition:()=>void;onOpenRepositories:()=>void;onOpenDocker:()=>void;onOpenClan:()=>void}) {
@@ -501,6 +525,7 @@ function BuildingCatalogModal({onClose}:{onClose:()=>void}) {
   const definitions=Object.entries(BUILDING_CATALOG) as [BuildingId,BuildingDefinition][];
   return <div className="learning-overlay" role="presentation"><section className="learning-dialog building-catalog-dialog" role="dialog" aria-modal="true" aria-labelledby="catalog-title">
     <header className="learning-heading"><div><span className="dock-kicker">VILLAGE CONSTRUCTION</span><h2 id="catalog-title">Building catalogue</h2><p>Select a structure to place it. Locked selections explain the exact prerequisite.</p></div><button className="modal-close" onClick={onClose} aria-label="Close catalogue"><X size={19}/></button></header>
+    {feedback&&<div className="build-feedback" role="status">{feedback}</div>}
     <div className="catalog-grid">{definitions.map(([buildingType,definition])=>{
       const building=buildings.find((item)=>item.type===buildingType);
       const lockedReason=hq<definition.headquartersLevel?`Requires Town Hall ${definition.headquartersLevel}`:buildingType==='pipeline_workshop'&&!missionGitClaimed?'Requires claimed First Sprint reward':buildingType==='docker_yard'&&!chapterProgress.cicd.rewardClaimed?'Requires completed and claimed CI/CD chapter':buildingType!=='git_base'&&!buildings.some((item)=>item.type==='git_base'&&item.status==='active')?'Requires active Git Base':bp<definition.buildPowerCost?`Need ${definition.buildPowerCost} BuildPower`:null;
@@ -513,7 +538,6 @@ function BuildingCatalogModal({onClose}:{onClose:()=>void}) {
         <button className="catalog-action" onClick={()=>handleBuild(buildingType)}>{building?'Inspect':lockedReason?'Why locked?':'Place'}</button>
       </article>;
     })}</div>
-    {feedback&&<div className="build-feedback" role="status">{feedback}</div>}
   </section></div>;
 }
 
@@ -571,9 +595,19 @@ export function GameUI({overlay,onOverlayChange}:GameUIProps) {
   const chapterProgress=useGame((s)=>s.chapterProgress);
   const buildings=useGame((s)=>s.buildings);
   const selectedId=useGame((s)=>s.selectedId);
+  const clearSelection=useGame((s)=>s.select);
   const hq=headquartersLevel(buildings);
-  const [rightPanel,setRightPanel]=React.useState<'roadmap'|'inspection'>('roadmap');
-  React.useEffect(()=>{setRightPanel(selectedId?'inspection':'roadmap');},[selectedId]);
+  // Docked side panel: the roadmap, missions and building inspection used
+  // to be permanently on screen and cover the village. Now they open on
+  // demand beside the village (desktop) or as a bottom sheet (mobile),
+  // and the village stays visible the whole time.
+  const [panel,setPanel]=React.useState<'none'|'roadmap'|'missions'|'inspection'>('none');
+  React.useEffect(()=>{ if(selectedId) setPanel('inspection'); else setPanel((current)=> current==='inspection' ? 'none' : current); },[selectedId]);
+  const dailyMissionDay=useGame((s)=>s.dailyMissionDay);
+  const dailyMissionProgress=useGame((s)=>s.dailyMissionProgress);
+  const dailyMissionClaimed=useGame((s)=>s.dailyMissionClaimed);
+  const unclaimedMissions=(Object.keys(DAILY_MISSIONS) as DailyMissionId[]).filter((id)=>dailyMissionDay===utcDayKey(Date.now())&&dailyMissionProgress[id]>=DAILY_MISSIONS[id].target&&!dailyMissionClaimed.includes(id)).length;
+  const closePanel=React.useCallback(()=>{ if(panel==='inspection') clearSelection(null); setPanel('none'); },[panel,clearSelection]);
   const activeChapter:ChapterId=hq>=3?'docker':hq>=2?'cicd':'git';
   const closeOverlay=React.useCallback(()=>onOverlayChange(null),[onOverlayChange]);
   React.useEffect(()=>{
@@ -595,9 +629,21 @@ export function GameUI({overlay,onOverlayChange}:GameUIProps) {
   const openDocker=React.useCallback(()=>onOverlayChange({type:'docker-yard'}),[onOverlayChange]);
   const openClan=React.useCallback(()=>onOverlayChange({type:'clan-demo'}),[onOverlayChange]);
   return <div className="village-ui" onMouseDown={closeOnBackdrop}><ResourceBar/>
+    <RotateHint/>
     <div className="left-rail"><div className="season-badge"><span>✦</span><b>SEASON 01</b><small>GREENFIELD</small></div><div className="world-note"><Trees size={15}/> Meadow biome</div><div className="world-note"><Zap size={14}/> {chapterProgress[activeChapter].lessonCompleted?'Lesson learned':`Chapter ${CHAPTERS[activeChapter].headquartersLevel} active`}</div></div>
-    <div className="right-rail">{rightPanel==='inspection'&&selectedId?<BuildingInspector onOpenLearning={openLearning} onOpenEconomy={openEconomy} onOpenOrchestration={openOrchestration} onOpenDocker={openDocker} onShowRoadmap={()=>setRightPanel('roadmap')}/>:<TechPanel onOpenLearning={openLearning} onShowInspection={()=>setRightPanel('inspection')}/>}<FocusButton/></div>
-    <div className="bottom-ui"><MentorSystem overlay={overlay} onOverlayChange={onOverlayChange} onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenEconomy={openEconomy} onOpenExpedition={openExpedition}/><BuildMenu onOpenBuildings={openBuildings} onOpenLearning={openLearning} onOpenEconomy={openEconomy} onOpenClan={openClan}/><MissionPanel onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenExpedition={openExpedition} onOpenRepositories={openRepositories} onOpenDocker={openDocker} onOpenClan={openClan}/></div>
+    <div className="right-rail">
+      <button type="button" className={cn('rail-button',panel==='roadmap'&&'active')} onClick={()=>setPanel(panel==='roadmap'?'none':'roadmap')} aria-label="DevOps roadmap" title="DevOps roadmap"><Workflow size={18}/></button>
+      <button type="button" className={cn('rail-button',panel==='missions'&&'active')} onClick={()=>setPanel(panel==='missions'?'none':'missions')} aria-label="Missions and builders" title="Missions and builders"><Gift size={18}/>{unclaimedMissions>0&&<i className="rail-badge">{unclaimedMissions}</i>}</button>
+      <FocusButton/>
+    </div>
+    {panel!=='none'&&<aside className="side-panel" aria-label="Village panel">
+      <button type="button" className="side-panel-close" onClick={closePanel} aria-label="Close panel"><X size={16}/></button>
+      {panel==='roadmap'&&<TechPanel onOpenLearning={openLearning} onShowInspection={()=>setPanel('inspection')}/>}
+      {panel==='missions'&&<MissionPanel onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenExpedition={openExpedition} onOpenRepositories={openRepositories} onOpenDocker={openDocker} onOpenClan={openClan}/>}
+      {panel==='inspection'&&selectedId&&<BuildingInspector onOpenLearning={openLearning} onOpenEconomy={openEconomy} onOpenOrchestration={openOrchestration} onOpenDocker={openDocker} onShowRoadmap={()=>setPanel('roadmap')}/>}
+    </aside>}
+    <div className="bottom-ui"><BuildMenu onOpenBuildings={openBuildings} onOpenLearning={openLearning} onOpenEconomy={openEconomy} onOpenClan={openClan}/></div>
+    <div className="mentor-slot"><MentorSystem overlay={overlay} onOverlayChange={onOverlayChange} onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenEconomy={openEconomy} onOpenExpedition={openExpedition}/></div>
     <div className="terrain-caption">OUTPOST 01 <span>•</span> {CHAPTERS[activeChapter].title.toUpperCase()}</div>
     {overlay?.type==='learning'&&<LearningModal initialTab={overlay.tab} initialChapter={overlay.chapter} onClose={closeOverlay}/>}
     {overlay?.type==='buildings'&&<BuildingCatalogModal onClose={closeOverlay}/>}

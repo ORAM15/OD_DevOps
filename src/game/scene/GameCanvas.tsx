@@ -88,10 +88,10 @@ function BuildingAnnotation({ position, visible, progress = false, children }: {
   </Html>;
 }
 
-function Headquarters({ b, selected, onSelect, suppressAnnotations }: { b: SliceBuilding; selected: boolean; onSelect: () => void; suppressAnnotations: boolean }) {
+function Headquarters({ b, selected, hovered, onSelect, onHover, suppressAnnotations }: { b: SliceBuilding; selected: boolean; hovered: boolean; onSelect: () => void; onHover: (hovered: boolean) => void; suppressAnnotations: boolean }) {
   const placing = useGame((state) => state.placing);
   const [x,,z] = gridToWorld(b.gridX,b.gridY);
-  return <group position={[x,0,z]} onClick={(e) => {e.stopPropagation();if(!placing)onSelect();}}>
+  return <group position={[x,0,z]} onClick={(e) => {e.stopPropagation();if(!placing)onSelect();}} onPointerOver={(e) => {e.stopPropagation();onHover(true);}} onPointerOut={() => onHover(false)}>
     <mesh position={[0,0.22,0]} castShadow receiveShadow><cylinderGeometry args={[4.2,4.5,0.45,8]} /><meshStandardMaterial color="#dfc579" roughness={1} /></mesh>
     <mesh position={[0,0.5,0]} castShadow><boxGeometry args={[5.2,0.32,5.2]} /><meshStandardMaterial color="#b77a4d" roughness={1} /></mesh>
     <mesh position={[0,2.1,0]} castShadow><boxGeometry args={[4.4,3,4.2]} /><meshStandardMaterial color="#f2dfb4" roughness={0.95} /></mesh>
@@ -105,7 +105,7 @@ function Headquarters({ b, selected, onSelect, suppressAnnotations }: { b: Slice
   </group>;
 }
 
-function GitBase({ b, selected, onSelect, suppressAnnotations }: { b: SliceBuilding; selected: boolean; onSelect: () => void; suppressAnnotations: boolean }) {
+function GitBase({ b, selected, hovered, onSelect, onHover, suppressAnnotations }: { b: SliceBuilding; selected: boolean; hovered: boolean; onSelect: () => void; onHover: (hovered: boolean) => void; suppressAnnotations: boolean }) {
   const [x,,z] = gridToWorld(b.gridX,b.gridY);
   const placing = useGame((state) => state.placing);
   const activeFork = useGame((state) => state.activeRepositoryFork);
@@ -118,7 +118,7 @@ function GitBase({ b, selected, onSelect, suppressAnnotations }: { b: SliceBuild
   const progress = b.constructionDuration && b.underConstructionUntil ? Math.min(1, Math.max(0, 1 - (b.underConstructionUntil - now) / b.constructionDuration)) : 1;
   const forkProgress = activeFork ? Math.min(1, Math.max(0, (now - activeFork.startedAt) / REPOSITORY_FORK_DURATION_MS)) : 0;
   const forkName = activeFork ? REPOSITORY_NETWORK[activeFork.repositoryId].name : '';
-  return <group position={[x,0,z]} onClick={(e)=>{e.stopPropagation();if(!placing)onSelect();}}>
+  return <group position={[x,0,z]} onClick={(e)=>{e.stopPropagation();if(!placing)onSelect();}} onPointerOver={(e)=>{e.stopPropagation();onHover(true);}} onPointerOut={()=>onHover(false)}>
     <mesh position={[0,0.25,0]} castShadow><cylinderGeometry args={[2.1,2.3,0.5,8]} /><meshStandardMaterial color="#d8bd78" /></mesh>
     <mesh position={[0,1.4,0]} castShadow><boxGeometry args={[2.6,2.3,2.6]} /><meshStandardMaterial color={b.status === 'active' ? '#e8d9b8' : '#b8b6a9'} /></mesh>
     <mesh position={[0,2.75,0]} castShadow><coneGeometry args={[2,1.5,4]} /><meshStandardMaterial color="#5e9b70" flatShading /></mesh>
@@ -132,7 +132,7 @@ function GitBase({ b, selected, onSelect, suppressAnnotations }: { b: SliceBuild
       <mesh position={[0,-0.3,0]}><boxGeometry args={[1.65,0.07,0.08]} /><meshBasicMaterial color="#8dcc89" /></mesh>
     </group>}
     {selected && !suppressAnnotations && <SelectionRing radius={2.7} color="#5da96a" />}
-    <BuildingAnnotation position={[0,b.status === 'constructing' ? 4 : 3.7,0]} visible={!suppressAnnotations && (selected || b.status !== 'active')} progress={b.status === 'constructing'}>{b.status === 'queued' ? 'QUEUED' : b.status === 'constructing' ? b.pendingUpgradeLevel ? `UPGRADE LV ${b.pendingUpgradeLevel} · ${Math.round(progress*100)}%` : `BUILDING ${Math.round(progress*100)}%` : 'GIT BASE'}</BuildingAnnotation>
+    <BuildingAnnotation position={[0,b.status === 'constructing' ? 4 : 3.7,0]} visible={!suppressAnnotations && (selected || hovered || b.status !== 'active')} progress={b.status === 'constructing'}>{b.status === 'queued' ? 'QUEUED' : b.status === 'constructing' ? b.pendingUpgradeLevel ? `UPGRADE LV ${b.pendingUpgradeLevel} · ${Math.round(progress*100)}%` : `BUILDING ${Math.round(progress*100)}%` : 'GIT BASE'}</BuildingAnnotation>
   </group>;
 }
 
@@ -171,7 +171,7 @@ function PipelineStatusIndicators({ state }: { state: PipelineVisualState }) {
   </group>;
 }
 
-function PipelineWorkshop({ b, selected, onSelect, suppressAnnotations }: { b: SliceBuilding; selected: boolean; onSelect: () => void; suppressAnnotations: boolean }) {
+function PipelineWorkshop({ b, selected, hovered, onSelect, onHover, suppressAnnotations }: { b: SliceBuilding; selected: boolean; hovered: boolean; onSelect: () => void; onHover: (hovered: boolean) => void; suppressAnnotations: boolean }) {
   const [x,,z] = gridToWorld(b.gridX,b.gridY);
   const placing = useGame((state) => state.placing);
   const [now, setNow] = useState(() => Date.now());
@@ -206,7 +206,7 @@ function PipelineWorkshop({ b, selected, onSelect, suppressAnnotations }: { b: S
     return () => { cancelled = true; if (timeout !== undefined) window.clearTimeout(timeout); };
   }, []);
   const progress = b.constructionDuration && b.underConstructionUntil ? Math.min(1, Math.max(0, 1 - (b.underConstructionUntil - now) / b.constructionDuration)) : 1;
-  return <group position={[x,0,z]} onClick={(e)=>{e.stopPropagation();if(!placing)onSelect();}}>
+  return <group position={[x,0,z]} onClick={(e)=>{e.stopPropagation();if(!placing)onSelect();}} onPointerOver={(e)=>{e.stopPropagation();onHover(true);}} onPointerOut={()=>onHover(false)}>
     <mesh position={[0,0.24,0]} castShadow><cylinderGeometry args={[3.1,3.35,0.48,8]} /><meshStandardMaterial color="#d6bf83" /></mesh>
     <mesh position={[0,1.5,0]} castShadow receiveShadow><boxGeometry args={[4.2,2.5,3.5]} /><meshStandardMaterial color={b.status === 'active' ? '#e8dfc3' : '#b8b6a9'} roughness={0.95} /></mesh>
     <mesh position={[0,2.9,0]} castShadow><coneGeometry args={[3,1.3,4]} /><meshStandardMaterial color="#6d94b6" flatShading /></mesh>
@@ -219,7 +219,7 @@ function PipelineWorkshop({ b, selected, onSelect, suppressAnnotations }: { b: S
     <PipelineStatusIndicators state={pipelineState} />
     {selected && !suppressAnnotations && <SelectionRing radius={3.8} color="#629bc5" />}
     {pipelineState.status !== 'idle' && <BuildingAnnotation position={[0,5.1,0]} visible={!suppressAnnotations} progress={pipelineState.status === 'running'}>SIMULATED PIPELINE · {pipelineState.status === 'running' ? pipelineState.activeStage ?? 'RUNNING' : pipelineState.status.toUpperCase()}</BuildingAnnotation>}
-    <BuildingAnnotation position={[0,b.status === 'constructing' ? 4.3 : 4.1,0]} visible={!suppressAnnotations && (selected || b.status !== 'active')} progress={b.status === 'constructing'}>{b.status === 'queued' ? 'QUEUED' : b.status === 'constructing' ? b.pendingUpgradeLevel ? `UPGRADE LV ${b.pendingUpgradeLevel} · ${Math.round(progress*100)}%` : `BUILDING ${Math.round(progress*100)}%` : 'PIPELINE WORKSHOP'}</BuildingAnnotation>
+    <BuildingAnnotation position={[0,b.status === 'constructing' ? 4.3 : 4.1,0]} visible={!suppressAnnotations && (selected || hovered || b.status !== 'active')} progress={b.status === 'constructing'}>{b.status === 'queued' ? 'QUEUED' : b.status === 'constructing' ? b.pendingUpgradeLevel ? `UPGRADE LV ${b.pendingUpgradeLevel} · ${Math.round(progress*100)}%` : `BUILDING ${Math.round(progress*100)}%` : 'PIPELINE WORKSHOP'}</BuildingAnnotation>
   </group>;
 }
 
@@ -243,7 +243,7 @@ function DockerActivityVisual({ runningContainers, buildingImage }: { runningCon
   </group>;
 }
 
-function EconomyBuilding({ b, selected, onSelect, suppressAnnotations }: { b: SliceBuilding; selected: boolean; onSelect: () => void; suppressAnnotations: boolean }) {
+function EconomyBuilding({ b, selected, hovered, onSelect, onHover, suppressAnnotations }: { b: SliceBuilding; selected: boolean; hovered: boolean; onSelect: () => void; onHover: (hovered: boolean) => void; suppressAnnotations: boolean }) {
   const [x,,z] = gridToWorld(b.gridX,b.gridY);
   const placing = useGame((state) => state.placing);
   const [now, setNow] = useState(() => Date.now());
@@ -266,7 +266,7 @@ function EconomyBuilding({ b, selected, onSelect, suppressAnnotations }: { b: Sl
   const dockerBuildProgress = activeContainerImageBuild
     ? Math.max(0, Math.min(1, (now - activeContainerImageBuild.startedAt) / CONTAINER_IMAGE_BUILD_MS))
     : 0;
-  return <group position={[x,0,z]} onClick={(e)=>{e.stopPropagation();if(!placing)onSelect();}}>
+  return <group position={[x,0,z]} onClick={(e)=>{e.stopPropagation();if(!placing)onSelect();}} onPointerOver={(e)=>{e.stopPropagation();onHover(true);}} onPointerOut={()=>onHover(false)}>
     <mesh position={[0,0.22,0]} castShadow><cylinderGeometry args={[2,2.3,0.44,8]} /><meshStandardMaterial color="#d8bd78" /></mesh>
     {b.type === 'gold_mine' && <>
       <mesh position={[0,0.95,0]} castShadow><boxGeometry args={[2.8,1.4,2.5]} /><meshStandardMaterial color="#b9814d" /></mesh>
@@ -329,7 +329,7 @@ function EconomyBuilding({ b, selected, onSelect, suppressAnnotations }: { b: Sl
     {selected && !suppressAnnotations && <SelectionRing radius={2.7} color={color} />}
     <BuildingLevelMark level={b.level} position={[0.94,1.72,1.58]} />
     {b.type === 'docker_yard' && (activeContainerImageBuild || runningContainers.length > 0) && <BuildingAnnotation position={[0,4.15,0]} visible={!suppressAnnotations} progress={Boolean(activeContainerImageBuild)}>{activeContainerImageBuild ? `SIMULATED BUILD · ${CONTAINER_IMAGES[activeContainerImageBuild.imageId].imageTag} · ${Math.round(dockerBuildProgress*100)}%` : `${runningContainers.length} SIMULATED CONTAINER${runningContainers.length === 1 ? '' : 'S'} RUNNING`}</BuildingAnnotation>}
-    <BuildingAnnotation position={[0,b.status === 'constructing' ? 3.5 : 3.1,0]} visible={!suppressAnnotations && (selected || b.status !== 'active')} progress={b.status === 'constructing'}>{b.status === 'queued' ? 'QUEUED' : b.status === 'constructing' ? b.pendingUpgradeLevel ? `UPGRADE LV ${b.pendingUpgradeLevel} · ${Math.round(progress*100)}%` : `BUILDING ${Math.round(progress*100)}%` : name.toUpperCase()}</BuildingAnnotation>
+    <BuildingAnnotation position={[0,b.status === 'constructing' ? 3.5 : 3.1,0]} visible={!suppressAnnotations && (selected || hovered || b.status !== 'active')} progress={b.status === 'constructing'}>{b.status === 'queued' ? 'QUEUED' : b.status === 'constructing' ? b.pendingUpgradeLevel ? `UPGRADE LV ${b.pendingUpgradeLevel} · ${Math.round(progress*100)}%` : `BUILDING ${Math.round(progress*100)}%` : name.toUpperCase()}</BuildingAnnotation>
   </group>;
 }
 
@@ -424,6 +424,7 @@ function ScoutDeploymentEffect({ summary, start }: { summary: LastOperationSumma
 
 function Scene({ suppressAnnotations }: { suppressAnnotations: boolean }) {
   const buildings=useGame((s)=>s.buildings); const selectedId=useGame((s)=>s.selectedId); const select=useGame((s)=>s.select);
+  const [hoveredId,setHoveredId]=useState<string|null>(null);
   const operationAt=useGame((s)=>s.lastExpeditionAt); const operation=useGame((s)=>s.lastExpeditionResult);
   const guild=buildings.find((building)=>building.type==='automation_guild');
   const deploymentStart=gridToWorld(guild?.gridX ?? 5, guild?.gridY ?? 11);
@@ -431,7 +432,7 @@ function Scene({ suppressAnnotations }: { suppressAnnotations: boolean }) {
     <color attach="background" args={['#c8e7f4']} /><fog attach="fog" args={['#c8e7f4',75,145]} />
     <hemisphereLight args={['#effbff','#77934f',2.1]} /><directionalLight position={[-22,32,18]} intensity={2.3} castShadow shadow-mapSize={[1024,1024]} />
     <Terrain/><Props/><PlacementLayer suppressAnnotations={suppressAnnotations}/>
-    {buildings.map((b)=><group key={b.id}>{b.type==='townhall'?<Headquarters b={b} selected={selectedId===b.id} onSelect={()=>select(b.id)} suppressAnnotations={suppressAnnotations}/>:b.type==='git_base'?<GitBase b={b} selected={selectedId===b.id} onSelect={()=>select(b.id)} suppressAnnotations={suppressAnnotations}/>:b.type==='pipeline_workshop'?<PipelineWorkshop b={b} selected={selectedId===b.id} onSelect={()=>select(b.id)} suppressAnnotations={suppressAnnotations}/>:<EconomyBuilding b={b} selected={selectedId===b.id} onSelect={()=>select(b.id)} suppressAnnotations={suppressAnnotations}/>}</group>)}
+    {buildings.map((b)=><group key={b.id}>{b.type==='townhall'?<Headquarters b={b} selected={selectedId===b.id} hovered={hoveredId===b.id} onSelect={()=>select(b.id)} onHover={(hovered)=>setHoveredId(hovered?b.id:null)} suppressAnnotations={suppressAnnotations}/>:b.type==='git_base'?<GitBase b={b} selected={selectedId===b.id} hovered={hoveredId===b.id} onSelect={()=>select(b.id)} onHover={(hovered)=>setHoveredId(hovered?b.id:null)} suppressAnnotations={suppressAnnotations}/>:b.type==='pipeline_workshop'?<PipelineWorkshop b={b} selected={selectedId===b.id} hovered={hoveredId===b.id} onSelect={()=>select(b.id)} onHover={(hovered)=>setHoveredId(hovered?b.id:null)} suppressAnnotations={suppressAnnotations}/>:<EconomyBuilding b={b} selected={selectedId===b.id} hovered={hoveredId===b.id} onSelect={()=>select(b.id)} onHover={(hovered)=>setHoveredId(hovered?b.id:null)} suppressAnnotations={suppressAnnotations}/>}</group>)}
     {buildings.filter((building) => building.status === 'constructing').map((building) => <BuilderWorker key={`builder-${building.id}`} building={building}/>) }
     {operation&&operationAt>0&&<ScoutDeploymentEffect key={operationAt} summary={operation} start={deploymentStart} />}
     <CameraRig />
@@ -465,5 +466,14 @@ function CameraRig() {
 }
 
 export function GameCanvas({ suppressAnnotations = false }: { suppressAnnotations?: boolean }) {
-  return <Canvas shadows dpr={[1,1.35]} camera={{position:[40,54,42],fov:42,near:0.1,far:320}} onPointerMissed={()=>useGame.getState().select(null)}><Scene suppressAnnotations={suppressAnnotations}/></Canvas>;
+  // Orbiting the camera is a drag, not a tap: only a real tap on empty
+  // ground clears the building selection, so the inspection panel no
+  // longer vanishes while the player is just looking around.
+  const downPos = useRef<{ x: number; y: number } | null>(null);
+  const handleMissed = (event: MouseEvent) => {
+    const start = downPos.current;
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 6) return;
+    useGame.getState().select(null);
+  };
+  return <Canvas shadows dpr={[1,1.35]} camera={{position:[40,54,42],fov:42,near:0.1,far:320}} onPointerDown={(event) => { downPos.current = { x: event.clientX, y: event.clientY }; }} onPointerMissed={handleMissed}><Scene suppressAnnotations={suppressAnnotations}/></Canvas>;
 }

@@ -58,3 +58,82 @@
 .building-catalog-dialog{width:min(820px,100%)}.catalog-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:15px}.catalog-building{display:grid;grid-template-columns:34px 1fr auto;align-items:center;gap:9px;min-width:0;padding:11px;border:1px solid #e6dfcc;border-radius:11px;background:#fffdf5}.catalog-locked{background:#f5f2e8;opacity:.84}.catalog-building-icon{width:32px;height:32px;display:grid;place-items:center;border-radius:9px;background:#e9f0df;color:#769560}.catalog-building-copy{min-width:0}.catalog-building-copy h3{margin:0;color:#555c46;font-size:10px}.catalog-building-copy p{margin:3px 0;color:#8b8877;font-size:8px;line-height:1.4}.catalog-building-copy>small{display:block;color:#a59d85;font-size:7px;line-height:1.4}.catalog-building-copy .building-state{color:#6f9a5c;font-weight:900}.prerequisite-text{display:flex!important;align-items:center;gap:3px;color:#a47f3b!important}.catalog-action{flex:none;padding:6px 8px;border:1px solid #dce3ce;border-radius:7px;background:#f0f4e8;color:#70865a;font-size:8px;font-weight:900;cursor:pointer}.catalog-action:hover{background:#e4edd8}.catalog-locked .catalog-action{background:#f2efdf;color:#a08b53}.build-feedback{margin-top:8px;padding:7px 9px;border-radius:8px;background:#fff2d5;color:#8f7136;font-size:9px;line-height:1.4}.inspector-card{width:220px;padding:12px;border:1px solid rgba(133,111,71,.2);border-radius:14px;background:rgba(255,250,235,.96);box-shadow:0 5px 18px rgba(57,74,48,.16);pointer-events:auto}.inspector-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}.inspector-heading small,.inspector-heading strong{display:block}.inspector-heading small{color:#a19a7f;font-size:7px;letter-spacing:1px;font-weight:1000}.inspector-heading strong{margin-top:3px;color:#535a43;font-size:10px}.inspector-heading button{width:25px;height:25px;border:0;border-radius:7px;background:#f0ecd9;color:#8a866f;cursor:pointer}.inspector-card>p{margin:8px 0;color:#888671;font-size:8px;line-height:1.45}.inspector-status{padding:6px 8px;border-radius:7px;background:#edf3e4;color:#6e8f5d;font-size:8px;font-weight:900}.inspector-stat{display:block;margin-top:7px;color:#8c876e;font-size:8px;line-height:1.45}.inspector-action{width:100%;font-size:8px}.upgrade-cost{margin-top:8px;color:#8e805b;font-size:8px;line-height:1.5}
 @media(max-width:900px){.inspector-card{width:185px}.catalog-grid{grid-template-columns:1fr}.learning-dialog{max-height:calc(100dvh - 24px);padding:17px}}
 @media(max-width:560px){.learning-overlay{padding:8px}.learning-dialog{max-height:calc(100dvh - 16px);padding:14px;border-radius:15px}.learning-heading h2{font-size:19px}.learning-heading p{font-size:10px}.catalog-building{grid-template-columns:30px 1fr auto;padding:9px}.catalog-building-icon{width:28px;height:28px}.inspector-card{width:160px}.right-rail{top:74px}.tech-card{width:160px}.mission-card{max-height:26dvh;overflow:auto}.chapter-switcher button{font-size:8px}.learning-content{min-height:140px;padding-top:13px}}
+
+/* ------------------------------------------------------------------ */
+/* Gameplay-first layout (2026-11-16).                                */
+/* The village canvas is the game. Everything else is a thin bar, a   */
+/* rail of icon buttons, or a panel that opens beside the village     */
+/* (desktop) or as a bottom sheet (mobile) — never a full-screen      */
+/* wall. The roadmap, missions and building inspection used to sit    */
+/* permanently on screen and cover the village; they are now docked   */
+/* panels opened on demand.                                           */
+/* ------------------------------------------------------------------ */
+
+/* Slim centered action dock at the bottom (was a 3-column grid). */
+.bottom-ui{left:50%;right:auto;transform:translateX(-50%);bottom:14px;width:min(560px,calc(100% - 20px));display:flex;justify-content:center;pointer-events:none}
+.bottom-ui>*{pointer-events:auto}
+.build-dock{padding:8px 10px;max-width:none;width:auto}
+.build-dock.placing{display:flex;align-items:center;gap:10px}
+.build-dock.placing small{color:#8b8877;font-size:9px}
+.dock-actions{display:flex;gap:6px}
+.dock-action{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:76px;min-height:56px;padding:7px 10px;border:1px solid #d2d8b1;border-radius:12px;background:#fffdf4;color:#62644e;font-size:10px;font-weight:900;cursor:pointer}
+.dock-action:hover{border-color:#8eb56c;transform:translateY(-1px)}
+.dock-action.cancel{flex-direction:row;min-width:0;border-color:#dfbc59;background:#fff9df;color:#a17d30}
+.dock-dot{position:absolute;top:6px;right:8px;width:8px;height:8px;border-radius:50%;background:#e6b447}
+
+/* Right icon rail (was the permanent roadmap/inspection column). */
+.right-rail{align-items:center;gap:8px}
+.rail-button{position:relative;width:44px;height:44px;display:grid;place-items:center;border:1px solid #d4d8b7;border-radius:12px;background:#fff9e9;color:#708457;box-shadow:0 3px 10px #496c4933;cursor:pointer;pointer-events:auto}
+.rail-button:hover{background:#fffdf5}
+.rail-button.active{border-color:#8eb56c;background:#eaf2df;color:#617e50}
+.rail-badge{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:#e6b447;color:#fff;font:900 10px/18px Nunito,sans-serif;text-align:center}
+
+/* Docked side panel: roadmap, missions, inspection. It starts below the
+   right icon rail so the rail stays usable while a panel is open. */
+.side-panel{position:absolute;right:23px;top:270px;bottom:18px;width:min(360px,calc(100vw - 46px));overflow-y:auto;overscroll-behavior:contain;padding:4px;box-sizing:border-box;pointer-events:auto;z-index:8}
+.side-panel .tech-card,.side-panel .mission-card,.side-panel .inspector-card{width:100%;box-sizing:border-box}
+.side-panel .mission-card{max-height:none}
+.side-panel-close{position:sticky;top:0;float:right;z-index:2;width:30px;height:30px;display:grid;place-items:center;margin:0 0 -30px;border:1px solid #e5dfcc;border-radius:9px;background:#fffdf6;color:#7f806d;cursor:pointer}
+
+/* Mentor launcher lives bottom-left, outside the dock. */
+.mentor-slot{position:absolute;left:22px;bottom:18px;z-index:6;pointer-events:none}
+.mentor-slot .guide-card{pointer-events:auto}
+.mentor-slot .mentor-launcher{min-height:0}
+
+/* Rotate tip for portrait phones; dismissible, remembered. */
+.rotate-hint{position:absolute;top:96px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:7px;padding:7px 10px;border-radius:999px;background:rgba(39,55,39,.82);color:#fffced;font-size:10px;font-weight:900;white-space:nowrap;pointer-events:auto;z-index:7}
+.rotate-hint button{display:grid;place-items:center;border:0;background:transparent;color:#fffced;cursor:pointer}
+.terrain-caption{bottom:96px}
+
+@media (max-width: 900px){
+  /* The old 2-column bottom grid is gone; the dock stays centered. */
+  .bottom-ui{left:50%;right:auto;transform:translateX(-50%);bottom:10px;width:min(560px,calc(100% - 20px))}
+  .mentor-slot .guide-card{display:flex}
+  .side-panel{right:10px;top:248px;bottom:10px;width:min(340px,calc(100vw - 20px))}
+}
+@media (max-width: 700px){
+  /* Panels become bottom sheets: the village stays visible above. */
+  .side-panel{left:0;right:0;top:auto;bottom:0;width:100%;max-height:62dvh;padding:10px 10px calc(10px + env(safe-area-inset-bottom));border-radius:18px 18px 0 0;background:rgba(255,250,235,.98);box-shadow:0 -12px 40px rgba(36,49,33,.3)}
+  .side-panel::before{content:"";display:block;width:40px;height:4px;margin:0 auto 8px;border-radius:2px;background:#ddd5bd}
+  .side-panel .mission-card{display:block;max-height:none;overflow:visible}
+  .side-panel .tech-card,.side-panel .inspector-card{width:100%}
+  .mentor-slot{left:10px;bottom:86px}
+  .mentor-slot .guide-card{display:flex;align-items:center;gap:6px;padding:5px 10px 5px 5px;border-radius:999px}
+  .mentor-slot .mentor-launcher{min-height:0}
+  .mentor-slot .mentor-portrait{width:32px;height:32px}
+  .mentor-slot .mentor-launcher-copy small,.mentor-slot .mentor-launcher-copy strong{display:none}
+  .mentor-slot .mentor-launcher-copy button{margin-top:0}
+  .dock-action{min-width:0;flex:1}
+  .rotate-hint{top:74px;max-width:calc(100vw - 20px);white-space:normal;text-align:center}
+  .terrain-caption{display:none}
+  .right-rail{top:74px}
+}
+@media (max-height: 500px){
+  /* Landscape phones: short screen, slim chrome, panel docked on the
+     right beside the icon rail (overrides the portrait bottom sheet). */
+  .village-topbar{min-height:52px;padding:5px 12px}
+  .bottom-ui{bottom:8px}
+  .dock-action{min-height:46px}
+  .side-panel{left:auto;right:78px;top:64px;bottom:8px;width:min(380px,46vw);max-height:none;border-radius:16px}
+  .left-rail{display:none}
+}
