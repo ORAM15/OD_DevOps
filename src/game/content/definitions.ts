@@ -98,9 +98,61 @@ export const BUILDING_CATALOG = {
     id: 'automation_guild', name: 'Automation Guild', purpose: 'Trains Scouts for single-player engineering expeditions. Encounters use a deterministic game simulation.', chapter: 'git', headquartersLevel: 1,
     buildPowerCost: 10, constructionMs: 12_000, clearance: 3.8, unique: true,
   },
+  barracks: {
+    id: 'barracks', name: 'Barracks', purpose: 'Trains DevOps troops for your army. Each Barracks level raises army capacity by 10 housing.', chapter: 'git', headquartersLevel: 1,
+    buildPowerCost: 100, constructionMs: 12_000, clearance: 4.4, unique: true,
+  },
 } satisfies Record<string, BuildingDefinition>;
 
 export type BuildingId = keyof typeof BUILDING_CATALOG;
+
+export type TroopTargetPreference = 'any' | 'resources' | 'defenses' | 'townhall';
+
+export interface TroopDefinition {
+  id: string;
+  name: string;
+  description: string;
+  hp: number;
+  dps: number;
+  speed: number; // tiles per second on the battlefield
+  range: number; // tiles
+  housing: number;
+  trainingCostElixir: number;
+  trainingMs: number;
+  unlockHeadquartersLevel: number;
+  preferredTarget: TroopTargetPreference;
+}
+
+export const TROOP_CATALOG = {
+  docker_runner: {
+    id: 'docker_runner', name: 'Docker Runner', description: 'A lightweight container that charges resource buildings and cracks them open.',
+    hp: 120, dps: 12, speed: 1.2, range: 1, housing: 1, trainingCostElixir: 20, trainingMs: 10_000, unlockHeadquartersLevel: 1, preferredTarget: 'resources',
+  },
+  jenkins_bot: {
+    id: 'jenkins_bot', name: 'Jenkins Bot', description: 'A fast automation runner that overwhelms defenses with rapid builds.',
+    hp: 60, dps: 18, speed: 2.0, range: 1, housing: 1, trainingCostElixir: 30, trainingMs: 12_000, unlockHeadquartersLevel: 1, preferredTarget: 'defenses',
+  },
+  k8s_pod: {
+    id: 'k8s_pod', name: 'Kubernetes Pod', description: 'A heavily orchestrated pod that soaks up damage while the army advances.',
+    hp: 400, dps: 10, speed: 0.7, range: 1, housing: 3, trainingCostElixir: 80, trainingMs: 25_000, unlockHeadquartersLevel: 2, preferredTarget: 'any',
+  },
+  cicd_deployer: {
+    id: 'cicd_deployer', name: 'CI/CD Deployer', description: 'A ranged deployment specialist that shells the Town Hall from a distance.',
+    hp: 90, dps: 15, speed: 1.0, range: 3, housing: 2, trainingCostElixir: 60, trainingMs: 20_000, unlockHeadquartersLevel: 2, preferredTarget: 'townhall',
+  },
+  monitor_sentry: {
+    id: 'monitor_sentry', name: 'Monitoring Sentry', description: 'A long-range observer that picks off defensive structures before they fire.',
+    hp: 70, dps: 20, speed: 0.9, range: 4, housing: 2, trainingCostElixir: 70, trainingMs: 22_000, unlockHeadquartersLevel: 3, preferredTarget: 'defenses',
+  },
+  firewall_guard: {
+    id: 'firewall_guard', name: 'Firewall Guardian', description: 'A walking firewall. Very tough, very slow, and hard to stop.',
+    hp: 700, dps: 8, speed: 0.5, range: 1, housing: 4, trainingCostElixir: 100, trainingMs: 30_000, unlockHeadquartersLevel: 3, preferredTarget: 'any',
+  },
+} satisfies Record<string, TroopDefinition>;
+
+export type TroopId = keyof typeof TROOP_CATALOG;
+
+export const MAX_TRAINING_QUEUE = 10;
 
 export const SCOUT = {
   id: 'scout',

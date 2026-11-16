@@ -257,7 +257,7 @@ function EconomyBuilding({ b, selected, hovered, onSelect, onHover, suppressAnno
     return () => window.clearInterval(timer);
   }, [b.status]);
   const progress = b.constructionDuration && b.underConstructionUntil ? Math.min(1, Math.max(0, 1 - (b.underConstructionUntil - now) / b.constructionDuration)) : 1;
-  const color = b.type === 'gold_mine' || b.type === 'gold_storage' ? '#d8a844' : b.type === 'automation_guild' ? '#648da0' : '#9875bd';
+  const color = b.type === 'gold_mine' || b.type === 'gold_storage' ? '#d8a844' : b.type === 'automation_guild' ? '#648da0' : b.type === 'barracks' ? '#b0503c' : '#9875bd';
   const name = BUILDING_CATALOG[b.type as BuildingId].name;
   const farmPlots = useGame((state) => b.type === 'crop_farm' ? state.farmPlots : EMPTY_FARM_PLOTS);
   const runningContainers = useGame((state) => b.type === 'docker_yard' ? state.runningContainers : EMPTY_CONTAINER_IMAGES);
@@ -329,6 +329,14 @@ function EconomyBuilding({ b, selected, hovered, onSelect, onHover, suppressAnno
       <mesh position={[0,1.7,0]} castShadow><coneGeometry args={[2.05,0.95,4]} /><meshStandardMaterial color="#7b98a6" flatShading /></mesh>
       <mesh position={[0,1.12,1.32]}><boxGeometry args={[0.82,0.92,0.1]} /><meshStandardMaterial color="#e0b85c" /></mesh>
       <mesh position={[0,2.35,0]} castShadow><cylinderGeometry args={[0.34,0.42,0.72,7]} /><meshStandardMaterial color="#8c7960" /></mesh>
+    </>}
+    {b.type === 'barracks' && <>
+      <mesh position={[0,0.85,0]} castShadow receiveShadow><boxGeometry args={[3.1,1.5,2.7]} /><meshStandardMaterial color={b.status === 'active' ? '#e0c9a8' : '#b8b6a9'} roughness={0.95} /></mesh>
+      <mesh position={[0,1.85,0]} castShadow><coneGeometry args={[2.15,1.0,4]} /><meshStandardMaterial color="#a8523c" flatShading /></mesh>
+      <mesh position={[0,1.0,1.38]}><boxGeometry args={[1.1,0.95,0.08]} /><meshStandardMaterial color="#7a4a35" /></mesh>
+      <mesh position={[1.35,2.5,0]}><cylinderGeometry args={[0.07,0.09,0.9,6]} /><meshStandardMaterial color="#8b6847" /></mesh>
+      <mesh position={[1.62,2.72,0]}><planeGeometry args={[0.62,0.36]} /><meshStandardMaterial color="#c65b3c" side={THREE.DoubleSide} /></mesh>
+      {[-0.9,0.9].map((px) => <mesh key={px} position={[px,0.62,-1.55]} castShadow><capsuleGeometry args={[0.22,0.5,4,8]} /><meshStandardMaterial color={px < 0 ? '#5e8f6a' : '#4e7d9e'} /></mesh>)}
     </>}
     {selected && !suppressAnnotations && <SelectionRing radius={2.7} color={color} />}
     <BuildingLevelMark level={b.level} position={[0.94,1.72,1.58]} />

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { doc, getDoc, increment, runTransaction, setDoc } from 'firebase/firestore';
-import { BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CONTAINER_IMAGES, CROPS, DAILY_MISSIONS, EXPEDITION_RULES, FARM_RULES, INITIAL_ELIXIR, INITIAL_GOLD, PROCESSING_RECIPES, PRODUCTION_SAVE_INTERVAL_MS, REPOSITORY_NETWORK, SCOUT, VILLAGE_ORDERS, type BuildingId, type ChapterId, type ContainerImageId, type CropId, type DailyMissionId, type OrderId, type ProcessedGoodId, type RepositoryId } from '@/src/game/content/definitions';
+import { BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CONTAINER_IMAGES, CROPS, DAILY_MISSIONS, EXPEDITION_RULES, FARM_RULES, INITIAL_ELIXIR, INITIAL_GOLD, MAX_TRAINING_QUEUE, PROCESSING_RECIPES, PRODUCTION_SAVE_INTERVAL_MS, REPOSITORY_NETWORK, SCOUT, TROOP_CATALOG, VILLAGE_ORDERS, type BuildingId, type ChapterId, type ContainerImageId, type CropId, type DailyMissionId, type OrderId, type ProcessedGoodId, type RepositoryId, type TroopId } from '@/src/game/content/definitions';
 import { calculateProduction, evaluateExpedition, settleExpedition, settleInfiltration, INFILTRATION_TARGETS, INFILTRATION_STRATEGIES, utcDayKey, type InfiltrationStrategyId, type InfiltrationTargetId, type LastOperationSummary } from '@/src/game/state/activities';
 import { REPOSITORY_FORK_DURATION_MS, type ActiveRepositoryFork } from '@/src/game/state/repositoryFork';
 import { CONTAINER_IMAGE_BUILD_MS, type ActiveContainerImageBuild } from '@/src/game/state/dockerLifecycle';
@@ -177,6 +177,11 @@ function appendClanDemoLog(log: string[], message: string): string[] {
   return [...log, message].slice(-12);
 }
 
+export interface TrainingQueueItem {
+  troopId: TroopId;
+  finishesAt: number;
+}
+
 export interface PersistShape {
   schemaVersion: number;
   buildPower: number;
@@ -203,6 +208,8 @@ export interface PersistShape {
   chapterProgress: Record<ChapterId, ChapterProgress>;
   scouts: number;
   scoutTrainingUntil: number | null;
+  trainingQueue: TrainingQueueItem[];
+  army: Partial<Record<TroopId, number>>;
   expeditionCompletions: number;
   expeditionAttemptsToday: number;
   expeditionDay: string;
@@ -286,6 +293,8 @@ interface SliceState extends PersistShape {
   upgradeHeadquarters: () => Promise<string | null>;
   collectProductionNow: () => void;
   trainScout: () => Promise<string | null>;
+  trainTroop: (troopId: TroopId, qty?: number, now?: number) => string | null;
+  cancelTraining: (index: number) => string | null;
   runExpedition: (deployed: number) => Promise<ExpeditionActionResult>;
   runInfiltration: (targetId: InfiltrationTargetId, strategyId: InfiltrationStrategyId, deployed: number) => Promise<ExpeditionActionResult>;
   plantCrop: (plotIndex: number, cropId: CropId, now?: number) => string | null;
@@ -345,6 +354,8 @@ function makeInitial(now = Date.now()): PersistShape {
     chapterProgress: initialChapterProgress(),
     scouts: 0,
     scoutTrainingUntil: null,
+    trainingQueue: [],
+    army: {},
     expeditionCompletions: 0,
     expeditionAttemptsToday: 0,
     expeditionDay: '',
@@ -401,6 +412,8 @@ function serialize(s: SliceState): PersistShape {
     chapterProgress: s.chapterProgress,
     scouts: s.scouts,
     scoutTrainingUntil: s.scoutTrainingUntil,
+    trainingQueue: s.trainingQueue,
+    army: s.army,
     expeditionCompletions: s.expeditionCompletions,
     expeditionAttemptsToday: s.expeditionAttemptsToday,
     expeditionDay: s.expeditionDay,
@@ -605,6 +618,20 @@ export function normalizeSave(value: Partial<PersistShape> | undefined, fallback
         return { ...common, activity: 'expedition' as const };
       })()
     : null;
+  const troopIds = Object.keys(TROOP_CATALOG) as TroopId[];
+  const trainingQueue: TrainingQueueItem[] = Array.isArray(source.trainingQueue)
+    ? source.trainingQueue
+      .filter((item): item is TrainingQueueItem => !!item && typeof item === 'object'
+        && typeof (item as TrainingQueueItem).troopId === 'string'
+        && troopIds.includes((item as TrainingQueueItem).troopId)
+        && Number.isFinite((item as TrainingQueueItem).finishesAt))
+      .map((item) => ({ troopId: item.troopId, finishesAt: Math.max(0, item.finishesAt) }))
+      .slice(0, MAX_TRAINING_QUEUE)
+    : [];
+  const savedArmy = source.army && typeof source.army === 'object' ? source.army as Partial<Record<TroopId, unknown>> : {};
+  const army = Object.fromEntries(troopIds
+    .map((id) => [id, Math.min(999, Math.floor(numberOr(savedArmy[id], 0)))] as const)
+    .filter(([, count]) => count > 0)) as Partial<Record<TroopId, number>>;
   return {
     ...fallback,
     ...source,
@@ -643,6 +670,8 @@ export function normalizeSave(value: Partial<PersistShape> | undefined, fallback
       : Number.isFinite(source.scoutTrainingUntil) && source.scoutTrainingUntil > 0
         ? source.scoutTrainingUntil
         : fallback.scoutTrainingUntil,
+    trainingQueue,
+    army,
     expeditionCompletions: Math.floor(numberOr(source.expeditionCompletions, fallback.expeditionCompletions)),
     expeditionAttemptsToday: Math.min(EXPEDITION_RULES.attemptsPerUtcDay, Math.floor(numberOr(source.expeditionAttemptsToday, fallback.expeditionAttemptsToday))),
     expeditionDay: typeof source.expeditionDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(source.expeditionDay) ? source.expeditionDay : fallback.expeditionDay,
@@ -798,6 +827,53 @@ function completeExpiredTraining(state: PersistShape, now: number): PersistShape
     scouts: Math.min(SCOUT.capacity, state.scouts + 1),
     scoutTrainingUntil: null,
   };
+}
+
+export function barracksLevel(buildings: SliceBuilding[]): number {
+  const barracks = buildings.find((building) => building.type === 'barracks' && building.status === 'active');
+  return barracks ? barracks.level : 0;
+}
+
+export function armyCapacity(buildings: SliceBuilding[]): number {
+  const level = barracksLevel(buildings);
+  return level > 0 ? 20 + 10 * (level - 1) : 0;
+}
+
+export function armyHousing(army: Partial<Record<TroopId, number>>): number {
+  return (Object.keys(army) as TroopId[]).reduce((total, id) => total + (army[id] ?? 0) * TROOP_CATALOG[id].housing, 0);
+}
+
+export function queuedHousing(queue: TrainingQueueItem[]): number {
+  return queue.reduce((total, item) => total + TROOP_CATALOG[item.troopId].housing, 0);
+}
+
+export function troopTrainingError(
+  state: Pick<SliceState, 'buildings' | 'elixir' | 'trainingQueue' | 'army'>,
+  troopId: TroopId,
+  qty: number,
+): string | null {
+  const troop = TROOP_CATALOG[troopId];
+  if (!Number.isInteger(qty) || qty < 1) return 'Train at least one troop.';
+  if (barracksLevel(state.buildings) === 0) return 'Build a Barracks first — find it in the Build catalogue.';
+  if (headquartersLevel(state.buildings) < troop.unlockHeadquartersLevel) return `Locked: upgrade the Town Hall to level ${troop.unlockHeadquartersLevel} to train ${troop.name}.`;
+  if (state.trainingQueue.length + qty > MAX_TRAINING_QUEUE) return `The training queue holds ${MAX_TRAINING_QUEUE} troops at a time.`;
+  const cost = troop.trainingCostElixir * qty;
+  if (state.elixir < cost) return `Need ${cost} Elixir to train ${qty} ${troop.name}; you have ${Math.floor(state.elixir)}.`;
+  const capacity = armyCapacity(state.buildings);
+  const used = armyHousing(state.army) + queuedHousing(state.trainingQueue);
+  if (used + troop.housing * qty > capacity) return `Not enough army space: ${troop.name} needs ${troop.housing * qty} housing, you have ${capacity - used} free. Upgrade the Barracks for more room.`;
+  return null;
+}
+
+export function completeTrainingQueue(
+  state: Pick<SliceState, 'trainingQueue' | 'army'>,
+  now: number,
+): { trainingQueue: TrainingQueueItem[]; army: Partial<Record<TroopId, number>>; completed: number } {
+  const finished = state.trainingQueue.filter((item) => now >= item.finishesAt);
+  if (finished.length === 0) return { trainingQueue: state.trainingQueue, army: state.army, completed: 0 };
+  const army = { ...state.army };
+  for (const item of finished) army[item.troopId] = (army[item.troopId] ?? 0) + 1;
+  return { trainingQueue: state.trainingQueue.filter((item) => now < item.finishesAt), army, completed: finished.length };
 }
 
 function expeditionInput(state: PersistShape, now: number) {
@@ -1595,6 +1671,42 @@ export const useGame = create<SliceState>((set, get) => ({
     }
   },
 
+  trainTroop: (troopId, qty = 1, now = Date.now()) => {
+    get().tick(now);
+    const state = get();
+    const error = troopTrainingError(state, troopId, qty);
+    if (error) return error;
+    const troop = TROOP_CATALOG[troopId];
+    let cursor = Math.max(now, ...state.trainingQueue.map((item) => item.finishesAt));
+    const items: TrainingQueueItem[] = [];
+    for (let i = 0; i < qty; i += 1) {
+      cursor += troop.trainingMs;
+      items.push({ troopId, finishesAt: cursor });
+    }
+    set({
+      elixir: state.elixir - troop.trainingCostElixir * qty,
+      trainingQueue: [...state.trainingQueue, ...items],
+    });
+    get().persist();
+    return null;
+  },
+
+  cancelTraining: (index) => {
+    const state = get();
+    const item = state.trainingQueue[index];
+    if (!item) return 'Nothing to cancel in that training slot.';
+    const troop = TROOP_CATALOG[item.troopId];
+    const remaining = state.trainingQueue.filter((_, i) => i !== index).map((queued, i) => (i >= index
+      ? { ...queued, finishesAt: queued.finishesAt - troop.trainingMs }
+      : queued));
+    set({
+      elixir: state.elixir + troop.trainingCostElixir,
+      trainingQueue: remaining,
+    });
+    get().persist();
+    return `Cancelled ${troop.name} training and refunded ${troop.trainingCostElixir} Elixir.`;
+  },
+
   runExpedition: async (deployed) => {
     get().tick();
     const initial = get();
@@ -2338,6 +2450,12 @@ export const useGame = create<SliceState>((set, get) => ({
     if (s.scoutTrainingUntil !== null && now >= s.scoutTrainingUntil) {
       patch.scouts = Math.min(SCOUT.capacity, s.scouts + 1);
       patch.scoutTrainingUntil = null;
+      changed = true;
+    }
+    const completedTraining = completeTrainingQueue(s, now);
+    if (completedTraining.completed > 0) {
+      patch.trainingQueue = completedTraining.trainingQueue;
+      patch.army = completedTraining.army;
       changed = true;
     }
     const gitDone = buildings.some((b) => b.type === 'git_base' && b.status === 'active');

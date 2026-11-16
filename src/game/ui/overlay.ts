@@ -5,6 +5,7 @@ export type OpenLearning = (tab: LearningTab, chapter?: ChapterId) => void;
 export type GameOverlay =
   | { type: 'learning'; tab: LearningTab; chapter: ChapterId }
   | { type: 'buildings' }
+  | { type: 'army' }
   | { type: 'expedition' }
   | { type: 'economy' }
   | { type: 'orchestration' }

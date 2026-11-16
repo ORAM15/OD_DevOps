@@ -15,6 +15,7 @@ const positions: Record<BuildingId, { x: number; y: number }> = {
   automation_guild: { x: 5, y: 11 },
   crop_farm: { x: 13, y: 8 },
   processing_workshop: { x: 2, y: 11 },
+  barracks: { x: 13, y: 11 },
 };
 
 let testNow = 0;

@@ -1,6 +1,6 @@
 import React from 'react';
-import { useGame, chapterAccessRequirement, chapterRequirements, headquartersLevel, type BuilderAiPriority, type QuizResult } from '@/src/game/state/slice';
-import { BASE_STORAGE_CAPACITY, BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CONTAINER_IMAGES, CROPS, DAILY_MISSIONS, FARM_RULES, PLAYER_LEVEL_XP_THRESHOLDS, PROCESSING_RECIPES, REPOSITORY_NETWORK, VILLAGE_ORDERS, playerLevelForXp, type BuildingDefinition, type BuildingId, type ChapterId, type ContainerImageId, type CropId, type DailyMissionId, type OrderId, type ProcessedGoodId, type RepositoryId } from '@/src/game/content/definitions';
+import { useGame, armyCapacity, armyHousing, chapterAccessRequirement, chapterRequirements, headquartersLevel, queuedHousing, troopTrainingError, type BuilderAiPriority, type QuizResult } from '@/src/game/state/slice';
+import { BASE_STORAGE_CAPACITY, BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CONTAINER_IMAGES, CROPS, DAILY_MISSIONS, FARM_RULES, PLAYER_LEVEL_XP_THRESHOLDS, PROCESSING_RECIPES, REPOSITORY_NETWORK, TROOP_CATALOG, VILLAGE_ORDERS, playerLevelForXp, type BuildingDefinition, type BuildingId, type ChapterId, type ContainerImageId, type CropId, type DailyMissionId, type OrderId, type ProcessedGoodId, type RepositoryId, type TroopId } from '@/src/game/content/definitions';
 import { ArrowRight, ArrowUpCircle, BookOpen, Bot, Box, CheckCircle2, Coins, Cpu, Crosshair, Database, Droplets, Gift, GitBranch, GraduationCap, Hammer, Layers, Lock, Rotate3D, Settings2, Shield, Swords, Timer, Trees, Users, Workflow, X, Zap } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 import { MentorSystem, MentorTeachingNote } from '@/src/game/ui/Mentor';
@@ -49,10 +49,12 @@ function Resource({icon,title,value,tint}:{icon:React.ReactNode;title:string;val
 
 const CHAPTER_SHORT_NAME: Record<ChapterId, string> = { git: 'Git', cicd: 'CI/CD', docker: 'Docker' };
 
-function BuildMenu({onOpenBuildings,onOpenLearning,onOpenEconomy,onOpenClan}:{onOpenBuildings:()=>void;onOpenLearning:OpenLearning;onOpenEconomy:()=>void;onOpenClan:()=>void}) {
+function BuildMenu({onOpenBuildings,onOpenLearning,onOpenEconomy,onOpenClan,onOpenArmy}:{onOpenBuildings:()=>void;onOpenLearning:OpenLearning;onOpenEconomy:()=>void;onOpenClan:()=>void;onOpenArmy:()=>void}) {
   const placing = useGame((s) => s.placing);
   const cancelPlacement = useGame((s) => s.cancelPlacement);
   const buildings = useGame((s) => s.buildings);
+  const armyCount = useGame((s) => Object.values(s.army).reduce((total, count) => total + (count ?? 0), 0));
+  const queueCount = useGame((s) => s.trainingQueue.length);
   const hq = headquartersLevel(buildings);
   const currentChapter: ChapterId = hq >= 3 ? 'docker' : hq >= 2 ? 'cicd' : 'git';
   const lessonComplete = useGame((s) => s.chapterProgress[currentChapter].lessonCompleted);
@@ -68,6 +70,7 @@ function BuildMenu({onOpenBuildings,onOpenLearning,onOpenEconomy,onOpenClan}:{on
       <button type="button" className="dock-action" onClick={onOpenBuildings}><Hammer size={20}/><span>Build</span></button>
       <button type="button" className="dock-action" onClick={() => onOpenLearning(tab,currentChapter)}><BookOpen size={20}/><span>{CHAPTER_SHORT_NAME[currentChapter]}</span>{!quizPassed && <i className="dock-dot" aria-label="Chapter in progress"/>}</button>
       <button type="button" className="dock-action" onClick={onOpenEconomy}><Trees size={20}/><span>Farm</span></button>
+      <button type="button" className="dock-action" onClick={onOpenArmy}><Shield size={20}/><span>Army</span>{(armyCount > 0 || queueCount > 0) && <i className="rail-badge">{armyCount + queueCount}</i>}</button>
       <button type="button" className="dock-action" onClick={onOpenClan}><Users size={20}/><span>Clan</span></button>
     </div>
   </section>;
@@ -509,6 +512,66 @@ function TechPanel({onOpenLearning,onShowInspection}:{onOpenLearning:OpenLearnin
 
 function FocusButton() { const focus=useGame((s)=>s.requestFocus);return <button className="focus-button" title="Focus headquarters" onClick={focus}><Crosshair size={18}/><span>FOCUS HQ</span></button>; }
 
+function ArmyModal({onClose,onOpenBuildings}:{onClose:()=>void;onOpenBuildings:()=>void}) {
+  const buildings = useGame((s) => s.buildings);
+  const elixir = useGame((s) => s.elixir);
+  const army = useGame((s) => s.army);
+  const trainingQueue = useGame((s) => s.trainingQueue);
+  const trainTroop = useGame((s) => s.trainTroop);
+  const cancelTraining = useGame((s) => s.cancelTraining);
+  const [now, setNow] = React.useState(() => Date.now());
+  const [feedback, setFeedback] = React.useState('');
+  React.useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 500); return () => window.clearInterval(timer); }, []);
+  React.useEffect(() => { const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); }; window.addEventListener('keydown', closeOnEscape); return () => window.removeEventListener('keydown', closeOnEscape); }, [onClose]);
+  const barracks = buildings.find((building) => building.type === 'barracks');
+  const barracksOnline = barracks?.status === 'active';
+  const capacity = armyCapacity(buildings);
+  const used = armyHousing(army) + queuedHousing(trainingQueue);
+  const armyCount = Object.values(army).reduce((total, count) => total + (count ?? 0), 0);
+  const hq = headquartersLevel(buildings);
+  const snapshot = useGame.getState();
+  const report = (message: string | null) => setFeedback(message ?? 'Training started — watch the queue.');
+  return <div className="learning-overlay economy-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <section className="learning-dialog economy-dialog" role="dialog" aria-modal="true" aria-labelledby="army-title">
+      <header className="learning-heading"><div><span className="dock-kicker">DEVOPS ARMY</span><h2 id="army-title">Army &amp; training</h2><p>Train DevOps troops in the Barracks. Finished troops join your army and will fight in battles.</p></div><button type="button" className="modal-close" onClick={onClose} aria-label="Close army and training"><X size={19}/></button></header>
+      <main className="economy-scroll">
+        {!barracks ? <div className="economy-gate"><h3>Build the Barracks</h3><p>Troops train in the Barracks — 100 BuildPower, available once the Git Base is online. Your army starts with 20 housing at Barracks level 1.</p><button type="button" className="primary-action" onClick={onOpenBuildings}>Open building catalogue<ArrowRight size={15}/></button></div>
+        : !barracksOnline ? <div className="economy-gate"><h3>Barracks construction</h3><p>Troop training unlocks when the Barracks finishes building.</p></div>
+        : <>
+          <div className="economy-summary"><strong>Army</strong><span>{armyCount} troops · {used} / {capacity} housing</span><span>Elixir: {Math.floor(elixir)}</span></div>
+          <div className="farm-progress" aria-label="Army housing"><i style={{ width: `${capacity > 0 ? Math.min(100, (used / capacity) * 100) : 0}%` }} /></div>
+          {trainingQueue.length > 0 && <div className="economy-inventory-list"><strong>Training queue</strong>{trainingQueue.map((item, index) => {
+            const troop = TROOP_CATALOG[item.troopId];
+            const startedAt = item.finishesAt - troop.trainingMs;
+            const progress = Math.min(100, Math.max(0, ((now - startedAt) / troop.trainingMs) * 100));
+            const remaining = Math.max(0, Math.ceil((item.finishesAt - now) / 1000));
+            return <div key={`${item.troopId}-${item.finishesAt}`}><span>{troop.name} · {remaining}s left</span><div className="farm-progress" style={{ flex: 1 }}><i style={{ width: `${progress}%` }} /></div><button type="button" onClick={() => report(cancelTraining(index))}>Cancel</button></div>;
+          })}</div>}
+          <div className="farm-plot-grid">{(Object.keys(TROOP_CATALOG) as TroopId[]).map((troopId) => {
+            const troop = TROOP_CATALOG[troopId];
+            const locked = hq < troop.unlockHeadquartersLevel;
+            const err1 = troopTrainingError(snapshot, troopId, 1);
+            const err5 = troopTrainingError(snapshot, troopId, 5);
+            const inArmy = army[troopId] ?? 0;
+            return <article className="farm-plot-card" key={troopId}>
+              <div className="farm-plot-heading"><strong>{troop.name}</strong><small>{locked ? `Town Hall ${troop.unlockHeadquartersLevel}` : `${inArmy} in army`}</small></div>
+              <p>{troop.description}</p>
+              <small className="farm-details">HP {troop.hp} · {troop.dps} dmg/s · speed {troop.speed} · range {troop.range} · {troop.housing} housing · prefers {troop.preferredTarget === 'any' ? 'any target' : troop.preferredTarget}</small>
+              <small className="farm-details">{troop.trainingCostElixir} Elixir · {Math.ceil(troop.trainingMs / 1000)}s each</small>
+              <div className="seed-choice-list">
+                <button type="button" disabled={locked || Boolean(err1)} onClick={() => report(trainTroop(troopId, 1))}><b>Train 1</b><small>{troop.trainingCostElixir} Elixir</small></button>
+                <button type="button" disabled={locked || Boolean(err5)} onClick={() => report(trainTroop(troopId, 5))}><b>Train 5</b><small>{troop.trainingCostElixir * 5} Elixir</small></button>
+              </div>
+              {err1 && !locked && <small className="mission-locked">{err1}</small>}
+            </article>;
+          })}</div>
+          {feedback && <div className="build-feedback" role="status">{feedback}</div>}
+        </>}
+      </main>
+    </section>
+  </div>;
+}
+
 function LearningModal({initialTab,initialChapter,onClose}:{initialTab:LearningTab;initialChapter:ChapterId;onClose:()=>void}) {
   const buildings=useGame((s)=>s.buildings);
   const missionGitClaimed=useGame((s)=>s.missionGitClaimed);
@@ -624,7 +687,7 @@ function BuildingCatalogModal({onClose}:{onClose:()=>void}) {
   </section></div>;
 }
 
-function BuildingInspector({onOpenLearning,onOpenEconomy,onOpenOrchestration,onOpenDocker,onShowRoadmap}:{onOpenLearning:OpenLearning;onOpenEconomy:()=>void;onOpenOrchestration:()=>void;onOpenDocker:()=>void;onShowRoadmap:()=>void}) {
+function BuildingInspector({onOpenLearning,onOpenEconomy,onOpenOrchestration,onOpenDocker,onOpenArmy,onShowRoadmap}:{onOpenLearning:OpenLearning;onOpenEconomy:()=>void;onOpenOrchestration:()=>void;onOpenDocker:()=>void;onOpenArmy:()=>void;onShowRoadmap:()=>void}) {
   const selectedId=useGame((s)=>s.selectedId);
   const buildings=useGame((s)=>s.buildings);
   const upgrade=useGame((s)=>s.upgradeHeadquarters);
@@ -650,6 +713,7 @@ function BuildingInspector({onOpenLearning,onOpenEconomy,onOpenOrchestration,onO
     {!hq&&definition?.produces&&<small className="inspector-stat">Produces +{(definition.productionPerSecond??0)*building.level}/second at this level. Current village rate: +{definition.produces==='gold'?goldRate:elixirRate}/second.</small>}
     {!hq&&definition?.capacityBonus&&<small className="inspector-stat">Adds {definition.capacityBonus*building.level} resource capacity at this level.</small>}
     {!hq&&(building.type==='crop_farm'||building.type==='processing_workshop')&&<button className="secondary-action inspector-action" onClick={onOpenEconomy}>Open farm, workshop &amp; orders</button>}
+    {!hq&&building.type==='barracks'&&<button className="primary-action inspector-action" disabled={building.status!=='active'} onClick={onOpenArmy}>{building.status==='active'?'Train troops':'Finish construction to train troops'}</button>}
     {!hq&&buildingUpgradeCost&&<>
       <small className="inspector-stat">Next level improves this buildingâ€™s production, storage, crop growth, or processing speed.</small>
       <button className="secondary-action inspector-action" disabled={building.status!=='active'} onClick={()=>setFeedback(upgradeBuilding(building.id)??`Upgrade started for ${definition?.name}.`)}>Upgrade · {buildingUpgradeCost.buildPower} BP · {buildingUpgradeCost.gold} Gold</button>
@@ -704,6 +768,7 @@ export function GameUI({overlay,onOverlayChange}:GameUIProps) {
   };
   const openLearning:OpenLearning=React.useCallback((tab,chapter=activeChapter)=>onOverlayChange({type:'learning',tab,chapter}),[activeChapter,onOverlayChange]);
   const openBuildings=React.useCallback(()=>onOverlayChange({type:'buildings'}),[onOverlayChange]);
+  const openArmy=React.useCallback(()=>onOverlayChange({type:'army'}),[onOverlayChange]);
   const openExpedition=React.useCallback(()=>onOverlayChange({type:'expedition'}),[onOverlayChange]);
   const openEconomy=React.useCallback(()=>onOverlayChange({type:'economy'}),[onOverlayChange]);
   const openOrchestration=React.useCallback(()=>onOverlayChange({type:'orchestration'}),[onOverlayChange]);
@@ -724,14 +789,15 @@ export function GameUI({overlay,onOverlayChange}:GameUIProps) {
       <button type="button" className="side-panel-close" onClick={closePanel} aria-label="Close panel"><X size={16}/></button>
       {panel==='roadmap'&&<TechPanel onOpenLearning={openLearning} onShowInspection={()=>setPanel('inspection')}/>}
       {panel==='missions'&&<MissionPanel onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenExpedition={openExpedition} onOpenRepositories={openRepositories} onOpenDocker={openDocker} onOpenClan={openClan}/>}
-      {panel==='inspection'&&selectedId&&<BuildingInspector onOpenLearning={openLearning} onOpenEconomy={openEconomy} onOpenOrchestration={openOrchestration} onOpenDocker={openDocker} onShowRoadmap={()=>setPanel('roadmap')}/>}
+      {panel==='inspection'&&selectedId&&<BuildingInspector onOpenLearning={openLearning} onOpenEconomy={openEconomy} onOpenOrchestration={openOrchestration} onOpenDocker={openDocker} onOpenArmy={openArmy} onShowRoadmap={()=>setPanel('roadmap')}/>}
       {panel==='settings'&&<SettingsPanel/>}
     </aside>}
-    <div className="bottom-ui"><BuildMenu onOpenBuildings={openBuildings} onOpenLearning={openLearning} onOpenEconomy={openEconomy} onOpenClan={openClan}/></div>
+    <div className="bottom-ui"><BuildMenu onOpenBuildings={openBuildings} onOpenLearning={openLearning} onOpenEconomy={openEconomy} onOpenClan={openClan} onOpenArmy={openArmy}/></div>
     <div className="mentor-slot"><MentorSystem overlay={overlay} onOverlayChange={onOverlayChange} onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenEconomy={openEconomy} onOpenExpedition={openExpedition}/></div>
     <div className="terrain-caption">OUTPOST 01 <span>•</span> {CHAPTERS[activeChapter].title.toUpperCase()}</div>
     {overlay?.type==='learning'&&<LearningModal initialTab={overlay.tab} initialChapter={overlay.chapter} onClose={closeOverlay}/>}
     {overlay?.type==='buildings'&&<BuildingCatalogModal onClose={closeOverlay}/>}
+    {overlay?.type==='army'&&<ArmyModal onClose={closeOverlay} onOpenBuildings={openBuildings}/>}
     {overlay?.type==='expedition'&&<ExpeditionModal onClose={closeOverlay} onOpenBuildings={openBuildings}/>}
     {overlay?.type==='economy'&&<EconomyModal onClose={closeOverlay} onOpenBuildings={openBuildings}/>}
     {overlay?.type==='orchestration'&&<OrchestrationModal onClose={closeOverlay}/>}
