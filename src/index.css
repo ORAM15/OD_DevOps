@@ -156,3 +156,9 @@
 .rail-hint{position:absolute;right:78px;top:118px;display:flex;align-items:center;gap:7px;padding:7px 10px;border-radius:999px;background:rgba(39,55,39,.82);color:#fffced;font-size:10px;font-weight:900;white-space:nowrap;pointer-events:auto;z-index:7}
 .rail-hint button{display:grid;place-items:center;border:0;background:transparent;color:#fffced;cursor:pointer}
 @media (max-width: 700px){.rail-hint{display:none}}
+
+/* Rivals search (2026-11-16): opponent search input + village layout diagram. */
+.opponent-search{width:100%;padding:10px 12px;border:1px solid #ddd6bd;border-radius:10px;background:#fffdf6;color:#4c4f3c;font:700 13px Nunito,sans-serif;margin:10px 0 4px}
+.opponent-search:focus{outline:2px solid #8fae7d;outline-offset:1px}
+.opponent-grid{position:relative;width:100%;aspect-ratio:1/1;margin:12px 0;border:1px solid #b9c4a4;border-radius:12px;background:linear-gradient(135deg,#9dbb7c 0%,#8aa866 50%,#7d9a5c 100%)}
+.opponent-marker{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;width:9%;height:9%;border-radius:6px;color:#fff;font:900 8px Nunito,sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.35)}

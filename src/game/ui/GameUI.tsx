@@ -8,6 +8,7 @@ import { OrchestrationModal } from '@/src/game/ui/OrchestrationModal';
 import { ClanDemoModal } from '@/src/game/ui/ClanDemoModal';
 import type { GameOverlay, LearningTab, OpenLearning } from '@/src/game/ui/overlay';
 import { EXPEDITION_RULES, SCOUT } from '@/src/game/content/definitions';
+import { DEMO_PLAYERS, opponentDefenses, opponentLoot, recommendedOpponents, searchDemoPlayers, type DemoPlayer } from '@/src/game/content/demoPlayers';
 import { evaluateExpedition, INFILTRATION_STRATEGIES, INFILTRATION_TARGETS, utcDayKey, type InfiltrationStrategyId, type InfiltrationTargetId } from '@/src/game/state/activities';
 import { REPOSITORY_FORK_DURATION_MS, snapshotRepositoryFork } from '@/src/game/state/repositoryFork';
 import { CONTAINER_IMAGE_BUILD_MS, snapshotContainerImageBuild } from '@/src/game/state/dockerLifecycle';
@@ -49,7 +50,7 @@ function Resource({icon,title,value,tint}:{icon:React.ReactNode;title:string;val
 
 const CHAPTER_SHORT_NAME: Record<ChapterId, string> = { git: 'Git', cicd: 'CI/CD', docker: 'Docker' };
 
-function BuildMenu({onOpenBuildings,onOpenLearning,onOpenEconomy,onOpenClan,onOpenArmy}:{onOpenBuildings:()=>void;onOpenLearning:OpenLearning;onOpenEconomy:()=>void;onOpenClan:()=>void;onOpenArmy:()=>void}) {
+function BuildMenu({onOpenBuildings,onOpenLearning,onOpenEconomy,onOpenClan,onOpenArmy,onOpenOpponents}:{onOpenBuildings:()=>void;onOpenLearning:OpenLearning;onOpenEconomy:()=>void;onOpenClan:()=>void;onOpenArmy:()=>void;onOpenOpponents:()=>void}) {
   const placing = useGame((s) => s.placing);
   const cancelPlacement = useGame((s) => s.cancelPlacement);
   const buildings = useGame((s) => s.buildings);
@@ -71,6 +72,7 @@ function BuildMenu({onOpenBuildings,onOpenLearning,onOpenEconomy,onOpenClan,onOp
       <button type="button" className="dock-action" onClick={() => onOpenLearning(tab,currentChapter)}><BookOpen size={20}/><span>{CHAPTER_SHORT_NAME[currentChapter]}</span>{!quizPassed && <i className="dock-dot" aria-label="Chapter in progress"/>}</button>
       <button type="button" className="dock-action" onClick={onOpenEconomy}><Trees size={20}/><span>Farm</span></button>
       <button type="button" className="dock-action" onClick={onOpenArmy}><Shield size={20}/><span>Army</span>{(armyCount > 0 || queueCount > 0) && <i className="rail-badge">{armyCount + queueCount}</i>}</button>
+      <button type="button" className="dock-action" onClick={onOpenOpponents}><Swords size={20}/><span>Rivals</span></button>
       <button type="button" className="dock-action" onClick={onOpenClan}><Users size={20}/><span>Clan</span></button>
     </div>
   </section>;
@@ -572,6 +574,53 @@ function ArmyModal({onClose,onOpenBuildings}:{onClose:()=>void;onOpenBuildings:(
   </div>;
 }
 
+const OPPONENT_MARKER_LABEL: Record<string, string> = {
+  townhall: 'TH', gold_storage: 'GS', elixir_storage: 'ES', gold_mine: 'GM',
+  elixir_collector: 'EC', barracks: 'BA', firewall_tower: 'FW', watchtower: 'WT',
+};
+
+const OPPONENT_MARKER_COLOR: Record<string, string> = {
+  townhall: '#7a5c2e', gold_storage: '#d8a844', elixir_storage: '#9775bd', gold_mine: '#b9814d',
+  elixir_collector: '#8f78b5', barracks: '#b0503c', firewall_tower: '#a33d2e', watchtower: '#8c2f2f',
+};
+
+function OpponentsModal({onClose}:{onClose:()=>void}) {
+  const buildings = useGame((s) => s.buildings);
+  const trophies = useGame((s) => s.infiltrationTrophies);
+  const [query, setQuery] = React.useState('');
+  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  React.useEffect(() => { const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); }; window.addEventListener('keydown', closeOnEscape); return () => window.removeEventListener('keydown', closeOnEscape); }, [onClose]);
+  const hq = headquartersLevel(buildings);
+  const results = query.trim() ? searchDemoPlayers(query) : recommendedOpponents(hq, trophies);
+  const selected = selectedId ? DEMO_PLAYERS.find((player) => player.id === selectedId) ?? null : null;
+  const loot = selected ? opponentLoot(selected) : null;
+  return <div className="learning-overlay economy-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <section className="learning-dialog economy-dialog" role="dialog" aria-modal="true" aria-labelledby="opponents-title">
+      <header className="learning-heading"><div><span className="dock-kicker">RIVALS · DEMO OPPONENTS</span><h2 id="opponents-title">Find opponents</h2><p>Search demo players by their unique ID or name, inspect their village, and plan your attack. These are demo profiles, not real online players.</p></div><button type="button" className="modal-close" onClick={onClose} aria-label="Close opponent search"><X size={19}/></button></header>
+      <main className="economy-scroll">
+        {!selected ? <>
+          <div className="economy-summary"><strong>{query.trim() ? 'Search results' : 'Recommended for you'}</strong><span>Your Town Hall {hq} · {trophies} trophies</span></div>
+          <input className="opponent-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by ID (CDT-1001) or name…" aria-label="Search opponents by ID or name" />
+          {results.length === 0 ? <div className="economy-gate"><h3>No rival found</h3><p>Try a different ID or name. Demo IDs run from CDT-1001 to CDT-1006.</p></div>
+          : <div className="economy-inventory-list"><strong>{results.length} rival{results.length === 1 ? '' : 's'}</strong>{results.map((player) => {
+            const playerLoot = opponentLoot(player);
+            return <div key={player.id}><span><b>{player.name}</b> · {player.id} · LV {player.level} · TH {player.townhallLevel} · {player.trophies} trophies · {opponentDefenses(player)} defenses · loot {playerLoot.gold} Gold / {playerLoot.elixir} Elixir</span><button type="button" onClick={() => setSelectedId(player.id)}>Inspect</button></div>;
+          })}</div>}
+        </>
+        : <>
+          <button type="button" className="secondary-action" onClick={() => setSelectedId(null)}>← Back to rivals</button>
+          <div className="economy-summary"><strong>{selected.name}</strong><span>{selected.id} · LV {selected.level} · TH {selected.townhallLevel} · {selected.trophies} trophies</span><span>Loot available: {loot?.gold} Gold / {loot?.elixir} Elixir · {opponentDefenses(selected)} defenses</span></div>
+          <div className="opponent-grid" aria-label={`${selected.name}'s village layout`}>
+            {selected.buildings.map((item, index) => <span key={index} className="opponent-marker" style={{ left: `${((item.gridX + 0.5) / 17) * 100}%`, top: `${((item.gridY + 0.5) / 17) * 100}%`, background: OPPONENT_MARKER_COLOR[item.type] }} title={`${item.type} LV ${item.level} · ${item.hp} HP`}>{OPPONENT_MARKER_LABEL[item.type]}</span>)}
+          </div>
+          <div className="economy-inventory-list"><strong>Buildings ({selected.buildings.length})</strong>{selected.buildings.map((item, index) => <div key={index}><span>{item.type.replace(/_/g, ' ')} · LV {item.level} · {item.hp} HP{item.isDefense ? ` · defense ${item.dps} dmg/s, range ${item.range}` : ''}{item.lootGold > 0 ? ` · holds ${item.lootGold} Gold` : ''}{item.lootElixir > 0 ? ` · holds ${item.lootElixir} Elixir` : ''}</span></div>)}</div>
+          <p className="settings-note">Battles arrive in the next update — for now, inspect the village and plan which troops you would send where.</p>
+        </>}
+      </main>
+    </section>
+  </div>;
+}
+
 function LearningModal({initialTab,initialChapter,onClose}:{initialTab:LearningTab;initialChapter:ChapterId;onClose:()=>void}) {
   const buildings=useGame((s)=>s.buildings);
   const missionGitClaimed=useGame((s)=>s.missionGitClaimed);
@@ -769,6 +818,7 @@ export function GameUI({overlay,onOverlayChange}:GameUIProps) {
   const openLearning:OpenLearning=React.useCallback((tab,chapter=activeChapter)=>onOverlayChange({type:'learning',tab,chapter}),[activeChapter,onOverlayChange]);
   const openBuildings=React.useCallback(()=>onOverlayChange({type:'buildings'}),[onOverlayChange]);
   const openArmy=React.useCallback(()=>onOverlayChange({type:'army'}),[onOverlayChange]);
+  const openOpponents=React.useCallback(()=>onOverlayChange({type:'opponents'}),[onOverlayChange]);
   const openExpedition=React.useCallback(()=>onOverlayChange({type:'expedition'}),[onOverlayChange]);
   const openEconomy=React.useCallback(()=>onOverlayChange({type:'economy'}),[onOverlayChange]);
   const openOrchestration=React.useCallback(()=>onOverlayChange({type:'orchestration'}),[onOverlayChange]);
@@ -792,12 +842,13 @@ export function GameUI({overlay,onOverlayChange}:GameUIProps) {
       {panel==='inspection'&&selectedId&&<BuildingInspector onOpenLearning={openLearning} onOpenEconomy={openEconomy} onOpenOrchestration={openOrchestration} onOpenDocker={openDocker} onOpenArmy={openArmy} onShowRoadmap={()=>setPanel('roadmap')}/>}
       {panel==='settings'&&<SettingsPanel/>}
     </aside>}
-    <div className="bottom-ui"><BuildMenu onOpenBuildings={openBuildings} onOpenLearning={openLearning} onOpenEconomy={openEconomy} onOpenClan={openClan} onOpenArmy={openArmy}/></div>
+    <div className="bottom-ui"><BuildMenu onOpenBuildings={openBuildings} onOpenLearning={openLearning} onOpenEconomy={openEconomy} onOpenClan={openClan} onOpenArmy={openArmy} onOpenOpponents={openOpponents}/></div>
     <div className="mentor-slot"><MentorSystem overlay={overlay} onOverlayChange={onOverlayChange} onOpenLearning={openLearning} onOpenBuildings={openBuildings} onOpenEconomy={openEconomy} onOpenExpedition={openExpedition}/></div>
     <div className="terrain-caption">OUTPOST 01 <span>•</span> {CHAPTERS[activeChapter].title.toUpperCase()}</div>
     {overlay?.type==='learning'&&<LearningModal initialTab={overlay.tab} initialChapter={overlay.chapter} onClose={closeOverlay}/>}
     {overlay?.type==='buildings'&&<BuildingCatalogModal onClose={closeOverlay}/>}
     {overlay?.type==='army'&&<ArmyModal onClose={closeOverlay} onOpenBuildings={openBuildings}/>}
+    {overlay?.type==='opponents'&&<OpponentsModal onClose={closeOverlay}/>}
     {overlay?.type==='expedition'&&<ExpeditionModal onClose={closeOverlay} onOpenBuildings={openBuildings}/>}
     {overlay?.type==='economy'&&<EconomyModal onClose={closeOverlay} onOpenBuildings={openBuildings}/>}
     {overlay?.type==='orchestration'&&<OrchestrationModal onClose={closeOverlay}/>}

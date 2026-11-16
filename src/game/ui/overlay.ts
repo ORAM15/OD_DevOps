@@ -6,6 +6,7 @@ export type GameOverlay =
   | { type: 'learning'; tab: LearningTab; chapter: ChapterId }
   | { type: 'buildings' }
   | { type: 'army' }
+  | { type: 'opponents' }
   | { type: 'expedition' }
   | { type: 'economy' }
   | { type: 'orchestration' }
