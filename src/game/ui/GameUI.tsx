@@ -645,24 +645,30 @@ function BattleScreen({onClose}:{onClose:()=>void}) {
   const finishBattle = useGame((s) => s.finishBattle);
   const [selectedTroop, setSelectedTroop] = React.useState<TroopId | null>(null);
   const [reward, setReward] = React.useState<BattleReward | null>(null);
+  const [battleOver, setBattleOver] = React.useState(false);
   const [deployFeedback, setDeployFeedback] = React.useState('');
   const status = battle?.status;
+  // Wall-clock steps: a throttled tab must not slow the game clock down.
   React.useEffect(() => {
     if (status !== 'fighting') return;
-    const timer = window.setInterval(() => advanceBattle(0.1), 100);
+    let last = Date.now();
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      const dt = Math.min(1, Math.max(0, (now - last) / 1000));
+      last = now;
+      advanceBattle(dt);
+    }, 100);
     return () => window.clearInterval(timer);
   }, [status, advanceBattle]);
   const ended = status === 'won' || status === 'lost';
   React.useEffect(() => {
     if (!ended || reward) return;
+    // Remember the battle is over BEFORE finishBattle clears it from the store,
+    // or the results modal would never render.
+    setBattleOver(true);
     const result = finishBattle();
     if (result) setReward(result);
   }, [ended, reward, finishBattle]);
-  if (!battle) return <div className="learning-overlay economy-overlay"><section className="learning-dialog economy-dialog"><header className="learning-heading"><div><span className="dock-kicker">BATTLE</span><h2>No battle running</h2><p>The battle ended or never started.</p></div><button type="button" className="modal-close" onClick={onClose} aria-label="Close battle"><X size={19}/></button></header></section></div>;
-  const stars = battleStars(battle);
-  const destroyed = battle.buildings.filter((item) => item.destroyed).length;
-  const minutes = Math.floor(battle.timeLeft / 60);
-  const seconds = Math.floor(battle.timeLeft % 60);
   const handleDeploy = (gridX: number, gridY: number) => {
     if (!selectedTroop) { setDeployFeedback('Select a troop below, then tap the battlefield to deploy.'); return; }
     const error = deployBattleTroop(selectedTroop, gridX, gridY);
@@ -671,18 +677,23 @@ function BattleScreen({onClose}:{onClose:()=>void}) {
     const remaining = troopsLeftToDeploy(useGame.getState().battle!, selectedTroop);
     if (remaining <= 0) setSelectedTroop(null);
   };
-  return <div className="battle-screen" role="dialog" aria-modal="true" aria-label={`Battle against ${battle.opponent.name}`}>
-    <div className="battle-canvas"><BattleCanvas selectedTroop={selectedTroop} onDeploy={handleDeploy} /></div>
-    <div className="battle-hud">
+  const stars = battle ? battleStars(battle) : reward?.stars ?? 0;
+  const destroyed = battle ? battle.buildings.filter((item) => item.destroyed).length : reward?.destroyed ?? 0;
+  const total = battle ? battle.buildings.length : reward?.total ?? 0;
+  const minutes = battle ? Math.floor(battle.timeLeft / 60) : 0;
+  const seconds = battle ? Math.floor(battle.timeLeft % 60) : 0;
+  return <div className="battle-screen" role="dialog" aria-modal="true" aria-label={battle ? `Battle against ${battle.opponent.name}` : 'Battle results'}>
+    {battle && <div className="battle-canvas"><BattleCanvas selectedTroop={selectedTroop} onDeploy={handleDeploy} /></div>}
+    {battle && <div className="battle-hud">
       <div className="battle-topbar">
         <strong>{battle.opponent.name}</strong>
-        <span>★ {stars}/3 · {destroyed}/{battle.buildings.length} destroyed</span>
+        <span>★ {stars}/3 · {destroyed}/{total} destroyed</span>
         <span>⏱ {minutes}:{seconds.toString().padStart(2, '0')}</span>
         <span>🪙 {battle.lootGold} Gold · 💧 {battle.lootElixir} Elixir</span>
-        {!ended && <button type="button" className="secondary-action" onClick={endBattleEarly}>End battle</button>}
+        {!battleOver && <button type="button" className="secondary-action" onClick={endBattleEarly}>End battle</button>}
       </div>
       {deployFeedback && <div className="build-feedback battle-feedback" role="status">{deployFeedback}</div>}
-      {!ended && <div className="battle-army-bar">
+      {!battleOver && <div className="battle-army-bar">
         {(Object.keys(battle.army) as TroopId[]).filter((troopId) => (battle.army[troopId] ?? 0) > 0).map((troopId) => {
           const left = troopsLeftToDeploy(battle, troopId);
           const troop = TROOP_CATALOG[troopId];
@@ -691,16 +702,17 @@ function BattleScreen({onClose}:{onClose:()=>void}) {
         {selectedTroop && <span className="battle-hint">Tap the battlefield to deploy {TROOP_CATALOG[selectedTroop].name}.</span>}
         {!selectedTroop && <span className="battle-hint">Select a troop, then tap the battlefield to deploy.</span>}
       </div>}
-    </div>
-    {ended && reward && <div className="learning-overlay economy-overlay" role="presentation">
+    </div>}
+    {battleOver && reward && <div className="learning-overlay economy-overlay" role="presentation">
       <section className="learning-dialog economy-dialog" role="dialog" aria-modal="true" aria-labelledby="battle-result-title">
-        <header className="learning-heading"><div><span className="dock-kicker">BATTLE {battle.status === 'won' ? 'WON' : 'LOST'}</span><h2 id="battle-result-title">{'★'.repeat(reward.stars)}{'☆'.repeat(3 - reward.stars)} {battle.status === 'won' ? 'Victory!' : 'Defeat'}</h2><p>{battle.opponent.name} · {destroyed}/{battle.buildings.length} buildings destroyed</p></div></header>
+        <header className="learning-heading"><div><span className="dock-kicker">BATTLE {reward.stars >= 1 ? 'WON' : 'LOST'}</span><h2 id="battle-result-title">{'★'.repeat(reward.stars)}{'☆'.repeat(3 - reward.stars)} {reward.stars >= 1 ? 'Victory!' : 'Defeat'}</h2><p>{reward.opponentName} · {reward.destroyed}/{reward.total} buildings destroyed</p></div></header>
         <main className="economy-scroll">
           <div className="economy-summary"><strong>Loot banked</strong><span>{reward.goldBanked} Gold · {reward.elixirBanked} Elixir</span>{(reward.goldLost > 0 || reward.elixirLost > 0) && <span>Storage full — {reward.goldLost} Gold and {reward.elixirLost} Elixir could not fit.</span>}<span>+{reward.xpGained} XP{reward.trophiesGained > 0 ? ` · +${reward.trophiesGained} trophies` : ''}</span></div>
           <button type="button" className="primary-action" onClick={onClose}>Return to village<ArrowRight size={15}/></button>
         </main>
       </section>
     </div>}
+    {!battle && !battleOver && <div className="learning-overlay economy-overlay"><section className="learning-dialog economy-dialog"><header className="learning-heading"><div><span className="dock-kicker">BATTLE</span><h2>No battle running</h2><p>The battle ended or never started.</p></div><button type="button" className="modal-close" onClick={onClose} aria-label="Close battle"><X size={19}/></button></header></section></div>}
   </div>;
 }
 

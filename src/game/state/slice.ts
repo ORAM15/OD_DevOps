@@ -326,6 +326,9 @@ export type ExpeditionActionResult =
 
 export interface BattleReward {
   stars: number;
+  opponentName: string;
+  destroyed: number;
+  total: number;
   goldBanked: number;
   goldLost: number;
   elixirBanked: number;
@@ -1784,6 +1787,9 @@ export const useGame = create<SliceState>((set, get) => ({
     get().persist();
     return {
       stars,
+      opponentName: battle.opponent.name,
+      destroyed: battle.buildings.filter((item) => item.destroyed).length,
+      total: battle.buildings.length,
       goldBanked,
       goldLost: battle.lootGold - goldBanked,
       elixirBanked,

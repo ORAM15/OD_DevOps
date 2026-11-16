@@ -66,6 +66,9 @@ test('finishBattle banks loot up to storage, spends deployed troops, and awards 
   const reward = useGame.getState().finishBattle();
   assert.ok(reward);
   assert.equal(reward.stars, 3);
+  assert.equal(reward.opponentName, 'Pipeline Priya');
+  assert.equal(reward.destroyed, 6);
+  assert.equal(reward.total, 6);
   assert.equal(reward.goldBanked, 500); // base storage cap is 500
   assert.equal(reward.goldLost, 220);
   assert.equal(reward.elixirBanked, 500);
