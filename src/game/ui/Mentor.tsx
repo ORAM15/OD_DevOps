@@ -12,6 +12,8 @@ type MentorIntent =
   | { kind: 'open-buildings' }
   | { kind: 'open-economy' }
   | { kind: 'open-expedition' }
+  | { kind: 'open-army' }
+  | { kind: 'open-opponents' }
   | { kind: 'claim-git' }
   | { kind: 'claim-cicd' }
   | { kind: 'claim-chapter'; chapter: ChapterId }
@@ -44,6 +46,9 @@ type StateEvent =
   | { id: string; kind: 'sprint-started' }
   | { id: string; kind: 'building-complete'; building: SliceBuilding }
   | { id: string; kind: 'scout-trained' }
+  | { id: string; kind: 'troop-trained'; armyTotal: number }
+  | { id: string; kind: 'opponent-searched' }
+  | { id: string; kind: 'battle-won'; battlesWon: number; trophies: number }
   | { id: string; kind: 'expedition'; result: LastOperationSummary }
   | { id: string; kind: 'lesson-complete'; chapter: ChapterId }
   | { id: string; kind: 'challenge-complete'; chapter: ChapterId }
@@ -260,21 +265,45 @@ export function currentMoment(state: GameSnapshot, welcomeKey?: string): MentorM
       required: true, primary: recoveryAction,
     };
   }
+  // The chapter curriculum is complete. The final tutorial phase is the
+  // battle path: Barracks → first troop → first search → first battle.
+  const barracks = state.buildings.find((building) => building.type === 'barracks' && building.status === 'active');
+  if (!barracks) return {
+    id: 'next:barracks', title: 'Build the Barracks',
+    message: 'You finished the chapter curriculum. The next step is battle training: build a Barracks (100 BuildPower, Git chapter) to start training DevOps troops for your army.',
+    required: true, primary: { label: 'Open building catalogue', intent: { kind: 'open-buildings' } },
+  };
+  const armyTotal = Object.values(state.army).reduce((total, count) => total + (count ?? 0), 0);
+  if (armyTotal === 0 && state.trainingQueue.length === 0 && state.battlesWon === 0) return {
+    id: 'next:train-troop', title: 'Train your first troop',
+    message: 'Your Barracks is ready. Open the Army panel and train a Docker Runner — 20 Elixir, 10 seconds. Housing is reserved when training starts, and finished troops join your army automatically.',
+    required: true, primary: { label: 'Open the Army panel', intent: { kind: 'open-army' } },
+  };
+  if (!state.hasSearchedOpponent && state.battlesWon === 0) return {
+    id: 'next:search-opponent', title: 'Find a rival',
+    message: 'Your army is ready. Open Rivals and search a demo opponent by ID — try CDT-1001 for Pipeline Priya — or pick a recommended rival. Inspect their village layout and loot before you attack.',
+    required: true, primary: { label: 'Open Rivals', intent: { kind: 'open-opponents' } },
+  };
+  if (state.battlesWon === 0) return {
+    id: 'next:first-battle', title: 'Win your first battle',
+    message: 'You inspected a rival. Open Rivals, pick an opponent, and attack: deploy troops by tapping the battlefield, watch them fight, and claim the stars and loot. Victory needs at least one star.',
+    required: true, primary: { label: 'Open Rivals', intent: { kind: 'open-opponents' } },
+  };
   const guildReady = state.buildings.some((building) => building.type === 'automation_guild' && building.status === 'active');
   return {
-    id: 'next:cloud-preview', title: 'Docker chapter complete',
-    message: guildReady
-      ? 'You completed the container curriculum and built the Docker Yard. Future cloud deployment is preview only, but the bounded Scout expedition remains playable for resources and XP.'
-      : 'You completed the container curriculum and built the Docker Yard. Cloud deployment is a preview only. The optional Automation Guild costs 10 BuildPower; build it to train Scouts and open a repeatable single-player expedition.',
-    primary: guildReady
-      ? { label: 'Open training & expeditions', intent: { kind: 'open-expedition' } }
-      : { label: 'Build Automation Guild', intent: { kind: 'open-buildings' } },
+    id: 'next:battle-training-complete', title: 'Battle training complete',
+    message: `You finished the full tutorial: village, chapters, troops, rivals, and ${state.battlesWon} battle ${state.battlesWon === 1 ? 'victory' : 'victories'} with ${state.infiltrationTrophies} trophies. ${guildReady ? 'The optional Scout expedition is still open for resources and XP.' : 'The optional Automation Guild costs 10 BuildPower and opens the Scout expedition.'} Your clan and the Rivals screen are always open from the dock.`,
+    primary: { label: 'Keep playing', intent: { kind: 'dismiss' } },
   };
 }
 
 function collectStateEvents(next: GameSnapshot, previous: GameSnapshot): StateEvent[] {
   const events: StateEvent[] = [];
   if (previous.guideStep === 'intro' && next.guideStep !== 'intro') events.push({ id: 'first-sprint-started', kind: 'sprint-started' });
+  const armyTotal = (state: GameSnapshot) => Object.values(state.army).reduce((total, count) => total + (count ?? 0), 0);
+  if (armyTotal(previous) === 0 && armyTotal(next) > 0) events.push({ id: `troop-trained:${armyTotal(next)}`, kind: 'troop-trained', armyTotal: armyTotal(next) });
+  if (!previous.hasSearchedOpponent && next.hasSearchedOpponent) events.push({ id: 'opponent-searched', kind: 'opponent-searched' });
+  if (next.battlesWon > previous.battlesWon) events.push({ id: `battle-won:${next.battlesWon}`, kind: 'battle-won', battlesWon: next.battlesWon, trophies: next.infiltrationTrophies });
   for (const building of next.buildings) {
     const old = previous.buildings.find((item) => item.id === building.id);
     if (old?.status === 'constructing' && building.status === 'active') events.push({ id: `building-complete:${building.id}`, kind: 'building-complete', building });
@@ -334,6 +363,26 @@ function eventMoment(event: StateEvent, state: GameSnapshot): MentorMoment {
         : '';
     return { id: event.id, title: `${subject} is online`, message: `${purpose}${simulation} Your next village objective is ready.`, required: true, primary: next };
   }
+  if (event.kind === 'troop-trained') return {
+    id: event.id,
+    title: 'Your first troop is ready',
+    message: `A troop finished training and joined your army — you now have ${event.armyTotal} ready. Troops are spent when they deploy in battle, so keep the Barracks working. The next step is to find a rival worth raiding.`,
+    primary: { label: 'Find a rival', intent: { kind: 'open-opponents' } },
+  };
+  if (event.kind === 'opponent-searched') return {
+    id: event.id,
+    title: 'You found a rival',
+    message: 'That profile is a demo opponent — a fixed village with its own loot and defenses, not a real player. Check its Town Hall level and loot before you attack, and make sure your army is trained.',
+    primary: { label: 'Open your army', intent: { kind: 'open-army' } },
+  };
+  if (event.kind === 'battle-won') return {
+    id: event.id,
+    title: event.battlesWon === 1 ? 'First battle won!' : 'Victory!',
+    message: event.battlesWon === 1
+      ? `That was your first battle victory. Your loot was banked up to storage, and you earned XP and trophies — you now hold ${event.trophies} trophies. Battle training is complete; the Rivals screen and your clan are open whenever you want a rematch.`
+      : `Another victory — ${event.battlesWon} battles won, ${event.trophies} trophies held. Loot was banked up to storage; anything that did not fit was reported, not silently lost.`,
+    primary: { label: 'Find the next rival', intent: { kind: 'open-opponents' } },
+  };
   if (event.kind === 'scout-trained') return {
     id: event.id,
     title: 'Scout training complete',
@@ -460,7 +509,7 @@ function getWelcomeKey(userId: string | null) {
   return `clashing-devtools-mentor-welcome-v1:${userId ?? 'local'}`;
 }
 
-export function MentorSystem({ overlay, onOpenLearning, onOpenBuildings, onOpenEconomy, onOpenExpedition, onOverlayChange }: { overlay: GameOverlay; onOpenLearning: OpenLearning; onOpenBuildings: () => void; onOpenEconomy: () => void; onOpenExpedition: () => void; onOverlayChange: (next: GameOverlay) => void }) {
+export function MentorSystem({ overlay, onOpenLearning, onOpenBuildings, onOpenEconomy, onOpenExpedition, onOpenArmy, onOpenOpponents, onOverlayChange }: { overlay: GameOverlay; onOpenLearning: OpenLearning; onOpenBuildings: () => void; onOpenEconomy: () => void; onOpenExpedition: () => void; onOpenArmy: () => void; onOpenOpponents: () => void; onOverlayChange: (next: GameOverlay) => void }) {
   const loaded = useGame((state) => state.loaded);
   const userId = useGame((state) => state.userId);
   const [active, setActive] = useState<MentorMoment | null>(null);
@@ -548,6 +597,14 @@ export function MentorSystem({ overlay, onOpenLearning, onOpenBuildings, onOpenE
         return;
       case 'open-expedition':
         onOpenExpedition();
+        dismiss();
+        return;
+      case 'open-army':
+        onOpenArmy();
+        dismiss();
+        return;
+      case 'open-opponents':
+        onOpenOpponents();
         dismiss();
         return;
       case 'select-building': {

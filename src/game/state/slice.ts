@@ -4,6 +4,7 @@ import { BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CONTAINER_IMAGES, C
 import { calculateProduction, evaluateExpedition, settleExpedition, settleInfiltration, INFILTRATION_TARGETS, INFILTRATION_STRATEGIES, utcDayKey, type InfiltrationStrategyId, type InfiltrationTargetId, type LastOperationSummary } from '@/src/game/state/activities';
 import { battleStars, battleTick, createBattle, deployTroop, endBattle, type BattleState } from '@/src/game/state/battle';
 import { DEMO_PLAYERS } from '@/src/game/content/demoPlayers';
+import { DEMO_CLANS, clanDisplayName, clanJoinError, demoClanById, validateClanName, type CustomClan } from '@/src/game/content/demoClans';
 import { REPOSITORY_FORK_DURATION_MS, type ActiveRepositoryFork } from '@/src/game/state/repositoryFork';
 import { CONTAINER_IMAGE_BUILD_MS, type ActiveContainerImageBuild } from '@/src/game/state/dockerLifecycle';
 import { devopsResourceCapacities } from '@/src/game/state/devopsResources';
@@ -74,7 +75,9 @@ export type GuideStep =
   | 'cicdPlacing'
   | 'cicdConstructing'
   | 'cicdComplete'
-  | 'dockerNext';
+  | 'dockerNext'
+  | 'battlePath'    // Barracks built; Patch guides troops → search → battle
+  | 'battleComplete'; // first battle won
 
 export const GRID_SIZE = 17;
 export const WORLD_TILE_SIZE = 4;
@@ -88,7 +91,7 @@ export const CICD_MISSION_REWARD = 300;
 export const INITIAL_BUILDPOWER = 500;
 export const STARTING_BUILDER_COUNT = 2;
 export const GIT_COST = BUILDING_CATALOG.git_base.buildPowerCost;
-export const SAVE_SCHEMA_VERSION = 9;
+export const SAVE_SCHEMA_VERSION = 10;
 const LOCAL_SAVE_KEY = 'clashing-devtools-village-v1';
 const initRequests = new Map<string, Promise<void>>();
 const persistQueues = new Map<string, Promise<void>>();
@@ -191,13 +194,16 @@ export interface PersistShape {
   elixir: number;
   data: number;
   containers: number;
-  clanDemoJoined: boolean;
+  clanId: string | null; // demo clan id or a created clan id; null = no clan
+  customClans: CustomClan[];
   clanDemoRoster: ClanDemoNpcId[];
   clanDemoOfficers: ClanDemoNpcId[];
   clanDemoInvites: Partial<Record<ClanDemoNpcId, ClanDemoInviteStatus>>;
   clanDemoContributions: Record<ClanDemoResourceId, number>;
   clanDemoReputation: number;
   clanDemoActivityLog: string[];
+  battlesWon: number;
+  hasSearchedOpponent: boolean;
   lastProductionAt: number;
   xp: number;
   buildings: SliceBuilding[];
@@ -283,6 +289,10 @@ interface SliceState extends PersistShape {
   stopContainer: (imageId: ContainerImageId) => string;
   joinDemoClan: () => string;
   leaveDemoClan: () => string;
+  joinClan: (clanId: string) => string;
+  leaveClan: () => string;
+  createClan: (name: string) => string;
+  markOpponentSearched: () => void;
   inviteDemoClanNpc: (npcId: ClanDemoNpcId) => string;
   respondToDemoClanInvite: (npcId: ClanDemoNpcId, accept: boolean) => string;
   setDemoClanNpcOfficer: (npcId: ClanDemoNpcId, officer: boolean) => string;
@@ -345,13 +355,16 @@ function makeInitial(now = Date.now()): PersistShape {
     elixir: INITIAL_ELIXIR,
     data: 0,
     containers: 0,
-    clanDemoJoined: false,
+    clanId: null,
+    customClans: [],
     clanDemoRoster: [...DEFAULT_DEMO_CLAN_ROSTER],
     clanDemoOfficers: [...DEFAULT_DEMO_CLAN_OFFICERS],
     clanDemoInvites: {},
     clanDemoContributions: { buildPower: 0, data: 0, containers: 0 },
     clanDemoReputation: 0,
     clanDemoActivityLog: [],
+    battlesWon: 0,
+    hasSearchedOpponent: false,
     lastProductionAt: now,
     xp: 0,
     buildings: [
@@ -414,13 +427,16 @@ function serialize(s: SliceState): PersistShape {
     elixir: s.elixir,
     data: s.data,
     containers: s.containers,
-    clanDemoJoined: s.clanDemoJoined,
+    clanId: s.clanId,
+    customClans: s.customClans,
     clanDemoRoster: s.clanDemoRoster,
     clanDemoOfficers: s.clanDemoOfficers,
     clanDemoInvites: s.clanDemoInvites,
     clanDemoContributions: s.clanDemoContributions,
     clanDemoReputation: s.clanDemoReputation,
     clanDemoActivityLog: s.clanDemoActivityLog,
+    battlesWon: s.battlesWon,
+    hasSearchedOpponent: s.hasSearchedOpponent,
     lastProductionAt: s.lastProductionAt,
     xp: s.xp,
     buildings: s.buildings,
@@ -662,7 +678,18 @@ export function normalizeSave(value: Partial<PersistShape> | undefined, fallback
     elixir: numberOr(source.elixir, fallback.elixir),
     data: Math.min(resourceCaps.data, Math.floor(numberOr(source.data, fallback.data))),
     containers: Math.min(resourceCaps.containers, Math.floor(numberOr(source.containers, fallback.containers))),
-    clanDemoJoined: Boolean(source.clanDemoJoined ?? fallback.clanDemoJoined),
+    // Schema v10: clanDemoJoined became clanId (null = no clan). Old saves
+    // that were members migrate to the default clan, ID Hunters.
+    clanId: typeof source.clanId === 'string'
+      ? source.clanId
+      : ((source as { clanDemoJoined?: unknown }).clanDemoJoined === true ? 'id-hunters' : null),
+    customClans: Array.isArray(source.customClans)
+      ? (source.customClans as unknown[]).filter((entry): entry is CustomClan =>
+          typeof entry === 'object' && entry !== null
+          && typeof (entry as CustomClan).id === 'string'
+          && typeof (entry as CustomClan).name === 'string'
+          && Number.isFinite((entry as CustomClan).createdAt)).slice(0, 5)
+      : [...fallback.customClans],
     clanDemoRoster,
     clanDemoOfficers,
     clanDemoInvites,
@@ -675,6 +702,8 @@ export function normalizeSave(value: Partial<PersistShape> | undefined, fallback
     clanDemoActivityLog: Array.isArray(source.clanDemoActivityLog)
       ? source.clanDemoActivityLog.filter((entry): entry is string => typeof entry === 'string').slice(-12)
       : [...fallback.clanDemoActivityLog],
+    battlesWon: Math.max(0, Math.floor(numberOr(source.battlesWon, fallback.battlesWon))),
+    hasSearchedOpponent: Boolean(source.hasSearchedOpponent ?? fallback.hasSearchedOpponent),
     lastProductionAt: numberOr(source.lastProductionAt, fallback.lastProductionAt),
     xp: numberOr(source.xp, fallback.xp),
     buildings: normalizedBuildings,
@@ -975,7 +1004,8 @@ export const useGame = create<SliceState>((set, get) => ({
         || data.activeContainerImageBuild === undefined
         || !Number.isFinite(data.data)
         || !Number.isFinite(data.containers)
-        || typeof data.clanDemoJoined !== 'boolean'
+        || !(data.clanId === null || typeof data.clanId === 'string')
+        || !Array.isArray(data.customClans)
         || !Array.isArray(data.clanDemoRoster)
         || !Array.isArray(data.clanDemoOfficers)
         || !data.clanDemoInvites
@@ -1783,6 +1813,8 @@ export const useGame = create<SliceState>((set, get) => ({
       elixir: state.elixir + elixirBanked,
       xp: state.xp + xpGained,
       infiltrationTrophies: state.infiltrationTrophies + trophiesGained,
+      battlesWon: state.battlesWon + (battle.status === 'won' ? 1 : 0),
+      guideStep: battle.status === 'won' && state.battlesWon === 0 ? 'battleComplete' : state.guideStep,
     });
     get().persist();
     return {
@@ -2388,36 +2420,88 @@ export const useGame = create<SliceState>((set, get) => ({
     return `${CONTAINER_IMAGES[imageId].name} container stopped.`;
   },
 
-  joinDemoClan: () => {
+  joinClan: (clanId) => {
     const state = get();
-    if (!state.localMode) return 'ID Hunters is a local NPC demo clan; cloud membership and live multiplayer are not configured.';
-    if (state.clanDemoJoined) return 'You already lead the ID Hunters local demo clan.';
+    if (!state.localMode) return 'Clan membership is a local demo feature; cloud membership and live multiplayer are not configured.';
+    const demo = demoClanById(clanId);
+    const custom = state.customClans.find((clan) => clan.id === clanId);
+    if (!demo && !custom) return 'That clan could not be found.';
+    const name = demo?.name ?? custom!.name;
+    if (state.clanId === clanId) return `You are already a member of ${name}.`;
+    if (demo) {
+      const gate = clanJoinError(demo, state.infiltrationTrophies);
+      if (gate) return gate;
+    }
     set({
-      clanDemoJoined: true,
-      clanDemoActivityLog: appendClanDemoLog(state.clanDemoActivityLog, 'You joined ID Hunters as the local demo leader.'),
+      clanId,
+      clanDemoRoster: demo ? [...demo.defaultRoster] : [],
+      clanDemoOfficers: demo ? [...demo.defaultOfficers] : [],
+      clanDemoInvites: {},
+      clanDemoContributions: { buildPower: 0, data: 0, containers: 0 },
+      clanDemoReputation: 0,
+      clanDemoActivityLog: appendClanDemoLog(state.clanDemoActivityLog, `You joined ${name} as the local demo leader.`),
     });
     get().persist();
-    return 'You joined ID Hunters as its leader in this local demo save.';
+    return `You joined ${name} as its leader in this local demo save.`;
   },
 
-  leaveDemoClan: () => {
+  leaveClan: () => {
     const state = get();
     if (!state.localMode) return 'Local NPC demo clan actions are disabled for cloud saves.';
-    if (!state.clanDemoJoined) return 'You are not a member of ID Hunters.';
+    if (!state.clanId) return 'You are not a member of any clan.';
+    const name = clanDisplayName(state.clanId, state.customClans);
     set({
-      clanDemoJoined: false,
-      clanDemoActivityLog: appendClanDemoLog(state.clanDemoActivityLog, 'You left the ID Hunters local demo clan.'),
+      clanId: null,
+      clanDemoRoster: [],
+      clanDemoOfficers: [],
+      clanDemoInvites: {},
+      clanDemoContributions: { buildPower: 0, data: 0, containers: 0 },
+      clanDemoReputation: 0,
+      clanDemoActivityLog: appendClanDemoLog(state.clanDemoActivityLog, `You left ${name}.`),
     });
     get().persist();
-    return 'You left ID Hunters. Its NPC demo roster remains available.';
+    return `You left ${name}. Its NPC demo roster remains available.`;
   },
+
+  createClan: (name) => {
+    const state = get();
+    if (!state.localMode) return 'Clan creation is a local demo feature; cloud membership and live multiplayer are not configured.';
+    const taken = [...DEMO_CLANS.map((clan) => clan.name), ...state.customClans.map((clan) => clan.name)];
+    const error = validateClanName(name, taken);
+    if (error) return error;
+    const trimmed = name.trim();
+    const id = `custom-${Date.now()}`;
+    set({
+      customClans: [...state.customClans, { id, name: trimmed, createdAt: Date.now() }],
+      clanId: id,
+      clanDemoRoster: [],
+      clanDemoOfficers: [],
+      clanDemoInvites: {},
+      clanDemoContributions: { buildPower: 0, data: 0, containers: 0 },
+      clanDemoReputation: 0,
+      clanDemoActivityLog: appendClanDemoLog(state.clanDemoActivityLog, `You created the local clan ${trimmed} and lead it.`),
+    });
+    get().persist();
+    return `Created the local clan "${trimmed}" — you lead it in this local demo save.`;
+  },
+
+  markOpponentSearched: () => {
+    const state = get();
+    if (state.hasSearchedOpponent) return;
+    set({ hasSearchedOpponent: true });
+    get().persist();
+  },
+
+  joinDemoClan: () => get().joinClan('id-hunters'),
+
+  leaveDemoClan: () => get().leaveClan(),
 
   inviteDemoClanNpc: (npcId) => {
     const state = get();
     if (!Object.prototype.hasOwnProperty.call(DEMO_CLAN_NPCS, npcId)) return 'Choose a supported NPC demo member.';
     if (!state.localMode) return 'NPC demo invitations are available only in the local demo save.';
-    if (!state.clanDemoJoined) return 'Join ID Hunters before sending demo invitations.';
-    if (state.clanDemoRoster.includes(npcId)) return 'This NPC demo member is already in ID Hunters.';
+    if (!state.clanId) return `Join ${clanDisplayName('id-hunters', state.customClans)} before sending demo invitations.`;
+    if (state.clanDemoRoster.includes(npcId)) return `This NPC demo member is already in ${clanDisplayName(state.clanId, state.customClans)}.`;
     if (state.clanDemoInvites[npcId] === 'pending') return 'A local demo invitation is already pending for this NPC.';
     const clanDemoInvites = { ...state.clanDemoInvites, [npcId]: 'pending' as const };
     set({
@@ -2431,7 +2515,7 @@ export const useGame = create<SliceState>((set, get) => ({
   respondToDemoClanInvite: (npcId, accept) => {
     const state = get();
     if (!Object.prototype.hasOwnProperty.call(DEMO_CLAN_NPCS, npcId)) return 'Choose a supported NPC demo invitation.';
-    if (!state.localMode || !state.clanDemoJoined) return 'Join ID Hunters in the local demo before responding to invitations.';
+    if (!state.localMode || !state.clanId) return `Join ${clanDisplayName('id-hunters', state.customClans)} in the local demo before responding to invitations.`;
     if (state.clanDemoInvites[npcId] !== 'pending') return 'This local demo invitation is not pending.';
     const name = DEMO_CLAN_NPCS[npcId].name;
     set({
@@ -2446,7 +2530,7 @@ export const useGame = create<SliceState>((set, get) => ({
   setDemoClanNpcOfficer: (npcId, officer) => {
     const state = get();
     if (!Object.prototype.hasOwnProperty.call(DEMO_CLAN_NPCS, npcId)) return 'Choose a supported NPC demo member.';
-    if (!state.localMode || !state.clanDemoJoined) return 'Join ID Hunters in the local demo to manage NPC roles.';
+    if (!state.localMode || !state.clanId) return `Join ${clanDisplayName('id-hunters', state.customClans)} in the local demo to manage NPC roles.`;
     if (!state.clanDemoRoster.includes(npcId)) return 'Only current NPC demo members can receive a role.';
     const clanDemoOfficers = officer
       ? [...new Set([...state.clanDemoOfficers, npcId])]
@@ -2462,7 +2546,7 @@ export const useGame = create<SliceState>((set, get) => ({
   removeDemoClanNpc: (npcId) => {
     const state = get();
     if (!Object.prototype.hasOwnProperty.call(DEMO_CLAN_NPCS, npcId)) return 'Choose a supported NPC demo member.';
-    if (!state.localMode || !state.clanDemoJoined) return 'Join ID Hunters in the local demo to manage its NPC roster.';
+    if (!state.localMode || !state.clanId) return `Join ${clanDisplayName('id-hunters', state.customClans)} in the local demo to manage its NPC roster.`;
     if (!state.clanDemoRoster.includes(npcId)) return 'This NPC demo member is not in the clan.';
     set({
       clanDemoRoster: state.clanDemoRoster.filter((id) => id !== npcId),
@@ -2477,8 +2561,8 @@ export const useGame = create<SliceState>((set, get) => ({
   contributeToDemoClan: (resource, amount) => {
     const state = get();
     if (resource !== 'buildPower' && resource !== 'data' && resource !== 'containers') return 'Choose BuildPower, Data, or Containers.';
-    if (!state.localMode) return 'Resource contributions are available only in the ID Hunters local demo.';
-    if (!state.clanDemoJoined) return 'Join ID Hunters before contributing resources.';
+    if (!state.localMode) return `Resource contributions are available only in the ${clanDisplayName('id-hunters', state.customClans)} local demo.`;
+    if (!state.clanId) return `Join ${clanDisplayName('id-hunters', state.customClans)} before contributing resources.`;
     if (state.actionPending || state.claimPending) return 'Wait for the current village action to finish.';
     if (!Number.isInteger(amount) || amount <= 0) return 'Enter a positive whole-number contribution.';
     if (state[resource] < amount) return `You need ${amount} ${resource === 'buildPower' ? 'BuildPower' : resource === 'containers' ? 'Containers' : 'Data'} for this contribution.`;
@@ -2494,7 +2578,7 @@ export const useGame = create<SliceState>((set, get) => ({
       clanDemoActivityLog: appendClanDemoLog(state.clanDemoActivityLog, `Contributed ${amount} ${label}; gained ${reputation} local demo reputation.`),
     });
     get().persist();
-    return `Contributed ${amount} ${label} to ID Hunters and gained ${reputation} local demo reputation.`;
+    return `Contributed ${amount} ${label} to ${clanDisplayName(state.clanId, state.customClans)} and gained ${reputation} local demo reputation.`;
   },
 
   select: (id) => set({ selectedId: id }),
@@ -2594,6 +2678,8 @@ export const useGame = create<SliceState>((set, get) => ({
       patch.missionCicdComplete = true;
       if (s.guideStep === 'cicdConstructing') patch.guideStep = 'cicdComplete';
     }
+    const barracksDone = buildings.some((b) => b.type === 'barracks' && b.status === 'active');
+    if (barracksDone && s.guideStep === 'dockerNext') patch.guideStep = 'battlePath';
     const shouldPersist = changed || dailyMissionChanged || now - lastProductionPersistAt >= PRODUCTION_SAVE_INTERVAL_MS;
     if (Object.keys(patch).length > 0) set(patch as SliceState);
     if (shouldPersist) {

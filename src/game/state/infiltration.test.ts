@@ -127,7 +127,7 @@ test('expeditions advance their daily mission on a resolved outcome', async () =
 test('schema-8 saves migrate to the new daily missions and saved infiltration trophy counter', () => {
   const oldResult = { outcome: 'victory' as const, deployed: 2, survivors: 1, strength: 8, threat: 7, completedAt: now, reward: { xp: 15, buildPower: 35, gold: 80 } };
   const migrated = normalizeSave({ schemaVersion: 8, lastExpeditionResult: oldResult as never });
-  assert.equal(migrated.schemaVersion, 9);
+  assert.equal(migrated.schemaVersion, 10);
   assert.equal(migrated.infiltrationTrophies, 0);
   assert.equal(migrated.dailyMissionProgress.complete_expedition, 0);
   assert.equal(migrated.dailyMissionProgress.infiltration_drill, 0);
