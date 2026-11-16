@@ -7,6 +7,7 @@ export type GameOverlay =
   | { type: 'buildings' }
   | { type: 'army' }
   | { type: 'opponents' }
+  | { type: 'battle' }
   | { type: 'expedition' }
   | { type: 'economy' }
   | { type: 'orchestration' }

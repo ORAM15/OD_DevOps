@@ -9,6 +9,9 @@ import { ClanDemoModal } from '@/src/game/ui/ClanDemoModal';
 import type { GameOverlay, LearningTab, OpenLearning } from '@/src/game/ui/overlay';
 import { EXPEDITION_RULES, SCOUT } from '@/src/game/content/definitions';
 import { DEMO_PLAYERS, opponentDefenses, opponentLoot, recommendedOpponents, searchDemoPlayers, type DemoPlayer } from '@/src/game/content/demoPlayers';
+import { BattleCanvas } from '@/src/game/scene/BattleCanvas';
+import { battleStars, troopsLeftToDeploy } from '@/src/game/state/battle';
+import type { BattleReward } from '@/src/game/state/slice';
 import { evaluateExpedition, INFILTRATION_STRATEGIES, INFILTRATION_TARGETS, utcDayKey, type InfiltrationStrategyId, type InfiltrationTargetId } from '@/src/game/state/activities';
 import { REPOSITORY_FORK_DURATION_MS, snapshotRepositoryFork } from '@/src/game/state/repositoryFork';
 import { CONTAINER_IMAGE_BUILD_MS, snapshotContainerImageBuild } from '@/src/game/state/dockerLifecycle';
@@ -525,6 +528,13 @@ function ArmyModal({onClose,onOpenBuildings}:{onClose:()=>void;onOpenBuildings:(
   const [feedback, setFeedback] = React.useState('');
   React.useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 500); return () => window.clearInterval(timer); }, []);
   React.useEffect(() => { const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); }; window.addEventListener('keydown', closeOnEscape); return () => window.removeEventListener('keydown', closeOnEscape); }, [onClose]);
+  const prevQueueLength = React.useRef(trainingQueue.length);
+  React.useEffect(() => {
+    if (prevQueueLength.current > 0 && trainingQueue.length === 0 && feedback.startsWith('Training started')) {
+      setFeedback('Training complete — your troops joined the army.');
+    }
+    prevQueueLength.current = trainingQueue.length;
+  }, [trainingQueue.length, feedback]);
   const barracks = buildings.find((building) => building.type === 'barracks');
   const barracksOnline = barracks?.status === 'active';
   const capacity = armyCapacity(buildings);
@@ -584,16 +594,20 @@ const OPPONENT_MARKER_COLOR: Record<string, string> = {
   elixir_collector: '#8f78b5', barracks: '#b0503c', firewall_tower: '#a33d2e', watchtower: '#8c2f2f',
 };
 
-function OpponentsModal({onClose}:{onClose:()=>void}) {
+function OpponentsModal({onClose,onOpenBattle}:{onClose:()=>void;onOpenBattle:()=>void}) {
   const buildings = useGame((s) => s.buildings);
   const trophies = useGame((s) => s.infiltrationTrophies);
+  const army = useGame((s) => s.army);
+  const startBattle = useGame((s) => s.startBattle);
   const [query, setQuery] = React.useState('');
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const [battleFeedback, setBattleFeedback] = React.useState('');
   React.useEffect(() => { const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); }; window.addEventListener('keydown', closeOnEscape); return () => window.removeEventListener('keydown', closeOnEscape); }, [onClose]);
   const hq = headquartersLevel(buildings);
   const results = query.trim() ? searchDemoPlayers(query) : recommendedOpponents(hq, trophies);
   const selected = selectedId ? DEMO_PLAYERS.find((player) => player.id === selectedId) ?? null : null;
   const loot = selected ? opponentLoot(selected) : null;
+  const armyCount = Object.values(army).reduce((total, count) => total + (count ?? 0), 0);
   return <div className="learning-overlay economy-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <section className="learning-dialog economy-dialog" role="dialog" aria-modal="true" aria-labelledby="opponents-title">
       <header className="learning-heading"><div><span className="dock-kicker">RIVALS · DEMO OPPONENTS</span><h2 id="opponents-title">Find opponents</h2><p>Search demo players by their unique ID or name, inspect their village, and plan your attack. These are demo profiles, not real online players.</p></div><button type="button" className="modal-close" onClick={onClose} aria-label="Close opponent search"><X size={19}/></button></header>
@@ -614,10 +628,79 @@ function OpponentsModal({onClose}:{onClose:()=>void}) {
             {selected.buildings.map((item, index) => <span key={index} className="opponent-marker" style={{ left: `${((item.gridX + 0.5) / 17) * 100}%`, top: `${((item.gridY + 0.5) / 17) * 100}%`, background: OPPONENT_MARKER_COLOR[item.type] }} title={`${item.type} LV ${item.level} · ${item.hp} HP`}>{OPPONENT_MARKER_LABEL[item.type]}</span>)}
           </div>
           <div className="economy-inventory-list"><strong>Buildings ({selected.buildings.length})</strong>{selected.buildings.map((item, index) => <div key={index}><span>{item.type.replace(/_/g, ' ')} · LV {item.level} · {item.hp} HP{item.isDefense ? ` · defense ${item.dps} dmg/s, range ${item.range}` : ''}{item.lootGold > 0 ? ` · holds ${item.lootGold} Gold` : ''}{item.lootElixir > 0 ? ` · holds ${item.lootElixir} Elixir` : ''}</span></div>)}</div>
-          <p className="settings-note">Battles arrive in the next update — for now, inspect the village and plan which troops you would send where.</p>
+          <button type="button" className="primary-action" disabled={armyCount === 0} onClick={() => { const error = startBattle(selected.id); if (error) setBattleFeedback(error); else onOpenBattle(); }}>Attack {selected.name}<Swords size={15}/></button>
+          {armyCount === 0 && <small className="mission-locked">Your army is empty — train troops in the Barracks first.</small>}
+          {battleFeedback && <div className="build-feedback" role="status">{battleFeedback}</div>}
         </>}
       </main>
     </section>
+  </div>;
+}
+
+function BattleScreen({onClose}:{onClose:()=>void}) {
+  const battle = useGame((s) => s.battle);
+  const advanceBattle = useGame((s) => s.advanceBattle);
+  const deployBattleTroop = useGame((s) => s.deployBattleTroop);
+  const endBattleEarly = useGame((s) => s.endBattleEarly);
+  const finishBattle = useGame((s) => s.finishBattle);
+  const [selectedTroop, setSelectedTroop] = React.useState<TroopId | null>(null);
+  const [reward, setReward] = React.useState<BattleReward | null>(null);
+  const [deployFeedback, setDeployFeedback] = React.useState('');
+  const status = battle?.status;
+  React.useEffect(() => {
+    if (status !== 'fighting') return;
+    const timer = window.setInterval(() => advanceBattle(0.1), 100);
+    return () => window.clearInterval(timer);
+  }, [status, advanceBattle]);
+  const ended = status === 'won' || status === 'lost';
+  React.useEffect(() => {
+    if (!ended || reward) return;
+    const result = finishBattle();
+    if (result) setReward(result);
+  }, [ended, reward, finishBattle]);
+  if (!battle) return <div className="learning-overlay economy-overlay"><section className="learning-dialog economy-dialog"><header className="learning-heading"><div><span className="dock-kicker">BATTLE</span><h2>No battle running</h2><p>The battle ended or never started.</p></div><button type="button" className="modal-close" onClick={onClose} aria-label="Close battle"><X size={19}/></button></header></section></div>;
+  const stars = battleStars(battle);
+  const destroyed = battle.buildings.filter((item) => item.destroyed).length;
+  const minutes = Math.floor(battle.timeLeft / 60);
+  const seconds = Math.floor(battle.timeLeft % 60);
+  const handleDeploy = (gridX: number, gridY: number) => {
+    if (!selectedTroop) { setDeployFeedback('Select a troop below, then tap the battlefield to deploy.'); return; }
+    const error = deployBattleTroop(selectedTroop, gridX, gridY);
+    if (error) { setDeployFeedback(error); return; }
+    setDeployFeedback('');
+    const remaining = troopsLeftToDeploy(useGame.getState().battle!, selectedTroop);
+    if (remaining <= 0) setSelectedTroop(null);
+  };
+  return <div className="battle-screen" role="dialog" aria-modal="true" aria-label={`Battle against ${battle.opponent.name}`}>
+    <div className="battle-canvas"><BattleCanvas selectedTroop={selectedTroop} onDeploy={handleDeploy} /></div>
+    <div className="battle-hud">
+      <div className="battle-topbar">
+        <strong>{battle.opponent.name}</strong>
+        <span>★ {stars}/3 · {destroyed}/{battle.buildings.length} destroyed</span>
+        <span>⏱ {minutes}:{seconds.toString().padStart(2, '0')}</span>
+        <span>🪙 {battle.lootGold} Gold · 💧 {battle.lootElixir} Elixir</span>
+        {!ended && <button type="button" className="secondary-action" onClick={endBattleEarly}>End battle</button>}
+      </div>
+      {deployFeedback && <div className="build-feedback battle-feedback" role="status">{deployFeedback}</div>}
+      {!ended && <div className="battle-army-bar">
+        {(Object.keys(battle.army) as TroopId[]).filter((troopId) => (battle.army[troopId] ?? 0) > 0).map((troopId) => {
+          const left = troopsLeftToDeploy(battle, troopId);
+          const troop = TROOP_CATALOG[troopId];
+          return <button key={troopId} type="button" className={selectedTroop === troopId ? 'battle-troop selected' : 'battle-troop'} disabled={left <= 0} onClick={() => setSelectedTroop(selectedTroop === troopId ? null : troopId)}><b>{troop.name}</b><small>{left} left</small></button>;
+        })}
+        {selectedTroop && <span className="battle-hint">Tap the battlefield to deploy {TROOP_CATALOG[selectedTroop].name}.</span>}
+        {!selectedTroop && <span className="battle-hint">Select a troop, then tap the battlefield to deploy.</span>}
+      </div>}
+    </div>
+    {ended && reward && <div className="learning-overlay economy-overlay" role="presentation">
+      <section className="learning-dialog economy-dialog" role="dialog" aria-modal="true" aria-labelledby="battle-result-title">
+        <header className="learning-heading"><div><span className="dock-kicker">BATTLE {battle.status === 'won' ? 'WON' : 'LOST'}</span><h2 id="battle-result-title">{'★'.repeat(reward.stars)}{'☆'.repeat(3 - reward.stars)} {battle.status === 'won' ? 'Victory!' : 'Defeat'}</h2><p>{battle.opponent.name} · {destroyed}/{battle.buildings.length} buildings destroyed</p></div></header>
+        <main className="economy-scroll">
+          <div className="economy-summary"><strong>Loot banked</strong><span>{reward.goldBanked} Gold · {reward.elixirBanked} Elixir</span>{(reward.goldLost > 0 || reward.elixirLost > 0) && <span>Storage full — {reward.goldLost} Gold and {reward.elixirLost} Elixir could not fit.</span>}<span>+{reward.xpGained} XP{reward.trophiesGained > 0 ? ` · +${reward.trophiesGained} trophies` : ''}</span></div>
+          <button type="button" className="primary-action" onClick={onClose}>Return to village<ArrowRight size={15}/></button>
+        </main>
+      </section>
+    </div>}
   </div>;
 }
 
@@ -819,6 +902,7 @@ export function GameUI({overlay,onOverlayChange}:GameUIProps) {
   const openBuildings=React.useCallback(()=>onOverlayChange({type:'buildings'}),[onOverlayChange]);
   const openArmy=React.useCallback(()=>onOverlayChange({type:'army'}),[onOverlayChange]);
   const openOpponents=React.useCallback(()=>onOverlayChange({type:'opponents'}),[onOverlayChange]);
+  const openBattle=React.useCallback(()=>onOverlayChange({type:'battle'}),[onOverlayChange]);
   const openExpedition=React.useCallback(()=>onOverlayChange({type:'expedition'}),[onOverlayChange]);
   const openEconomy=React.useCallback(()=>onOverlayChange({type:'economy'}),[onOverlayChange]);
   const openOrchestration=React.useCallback(()=>onOverlayChange({type:'orchestration'}),[onOverlayChange]);
@@ -848,7 +932,8 @@ export function GameUI({overlay,onOverlayChange}:GameUIProps) {
     {overlay?.type==='learning'&&<LearningModal initialTab={overlay.tab} initialChapter={overlay.chapter} onClose={closeOverlay}/>}
     {overlay?.type==='buildings'&&<BuildingCatalogModal onClose={closeOverlay}/>}
     {overlay?.type==='army'&&<ArmyModal onClose={closeOverlay} onOpenBuildings={openBuildings}/>}
-    {overlay?.type==='opponents'&&<OpponentsModal onClose={closeOverlay}/>}
+    {overlay?.type==='opponents'&&<OpponentsModal onClose={closeOverlay} onOpenBattle={openBattle}/>}
+    {overlay?.type==='battle'&&<BattleScreen onClose={closeOverlay}/>}
     {overlay?.type==='expedition'&&<ExpeditionModal onClose={closeOverlay} onOpenBuildings={openBuildings}/>}
     {overlay?.type==='economy'&&<EconomyModal onClose={closeOverlay} onOpenBuildings={openBuildings}/>}
     {overlay?.type==='orchestration'&&<OrchestrationModal onClose={closeOverlay}/>}

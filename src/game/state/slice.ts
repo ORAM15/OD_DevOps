@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { doc, getDoc, increment, runTransaction, setDoc } from 'firebase/firestore';
 import { BUILDING_CATALOG, BUILDING_UPGRADE_RULES, CHAPTERS, CONTAINER_IMAGES, CROPS, DAILY_MISSIONS, EXPEDITION_RULES, FARM_RULES, INITIAL_ELIXIR, INITIAL_GOLD, MAX_TRAINING_QUEUE, PROCESSING_RECIPES, PRODUCTION_SAVE_INTERVAL_MS, REPOSITORY_NETWORK, SCOUT, TROOP_CATALOG, VILLAGE_ORDERS, type BuildingId, type ChapterId, type ContainerImageId, type CropId, type DailyMissionId, type OrderId, type ProcessedGoodId, type RepositoryId, type TroopId } from '@/src/game/content/definitions';
 import { calculateProduction, evaluateExpedition, settleExpedition, settleInfiltration, INFILTRATION_TARGETS, INFILTRATION_STRATEGIES, utcDayKey, type InfiltrationStrategyId, type InfiltrationTargetId, type LastOperationSummary } from '@/src/game/state/activities';
+import { battleStars, battleTick, createBattle, deployTroop, endBattle, type BattleState } from '@/src/game/state/battle';
+import { DEMO_PLAYERS } from '@/src/game/content/demoPlayers';
 import { REPOSITORY_FORK_DURATION_MS, type ActiveRepositoryFork } from '@/src/game/state/repositoryFork';
 import { CONTAINER_IMAGE_BUILD_MS, type ActiveContainerImageBuild } from '@/src/game/state/dockerLifecycle';
 import { devopsResourceCapacities } from '@/src/game/state/devopsResources';
@@ -249,6 +251,7 @@ interface SliceState extends PersistShape {
   focusRequested: number; // increment to ask the camera to re-frame
   lastSavedAt: number | null; // session-only save status, never persisted
   saveError: string | null; // session-only save status, never persisted
+  battle: BattleState | null; // session-only live battle, never persisted
 
   // lifecycle
   init: (userId: string) => Promise<void>;
@@ -295,6 +298,11 @@ interface SliceState extends PersistShape {
   trainScout: () => Promise<string | null>;
   trainTroop: (troopId: TroopId, qty?: number, now?: number) => string | null;
   cancelTraining: (index: number) => string | null;
+  startBattle: (opponentId: string) => string | null;
+  deployBattleTroop: (troopId: TroopId, gridX: number, gridY: number) => string | null;
+  advanceBattle: (dt: number) => void;
+  endBattleEarly: () => void;
+  finishBattle: () => BattleReward | null;
   runExpedition: (deployed: number) => Promise<ExpeditionActionResult>;
   runInfiltration: (targetId: InfiltrationTargetId, strategyId: InfiltrationStrategyId, deployed: number) => Promise<ExpeditionActionResult>;
   plantCrop: (plotIndex: number, cropId: CropId, now?: number) => string | null;
@@ -315,6 +323,16 @@ interface SliceState extends PersistShape {
 export type ExpeditionActionResult =
   | { status: 'victory' | 'defeat'; summary: LastOperationSummary }
   | { status: 'blocked'; message: string };
+
+export interface BattleReward {
+  stars: number;
+  goldBanked: number;
+  goldLost: number;
+  elixirBanked: number;
+  elixirLost: number;
+  xpGained: number;
+  trophiesGained: number;
+}
 
 function makeInitial(now = Date.now()): PersistShape {
   return {
@@ -923,6 +941,7 @@ export const useGame = create<SliceState>((set, get) => ({
   focusRequested: 0,
   lastSavedAt: null,
   saveError: null,
+  battle: null,
   ...makeInitial(),
 
   init: (userId: string) => {
@@ -1705,6 +1724,73 @@ export const useGame = create<SliceState>((set, get) => ({
     });
     get().persist();
     return `Cancelled ${troop.name} training and refunded ${troop.trainingCostElixir} Elixir.`;
+  },
+
+  startBattle: (opponentId) => {
+    const state = get();
+    if (state.battle) return 'Finish the current battle first.';
+    const opponent = DEMO_PLAYERS.find((player) => player.id === opponentId);
+    if (!opponent) return 'That rival could not be found.';
+    const total = (Object.values(state.army) as number[]).reduce((sum, count) => sum + count, 0);
+    if (total < 1) return 'Your army is empty — train troops in the Barracks first.';
+    set({ battle: createBattle(opponent, state.army) });
+    return null;
+  },
+
+  deployBattleTroop: (troopId, gridX, gridY) => {
+    const state = get();
+    if (!state.battle) return 'No battle is running.';
+    const next = deployTroop(state.battle, troopId, gridX, gridY);
+    if (typeof next === 'string') return next;
+    set({ battle: next });
+    return null;
+  },
+
+  advanceBattle: (dt) => {
+    const state = get();
+    if (!state.battle || state.battle.status !== 'fighting') return;
+    set({ battle: battleTick(state.battle, dt) });
+  },
+
+  endBattleEarly: () => {
+    const state = get();
+    if (!state.battle || state.battle.status === 'won' || state.battle.status === 'lost') return;
+    set({ battle: endBattle(state.battle) });
+  },
+
+  finishBattle: () => {
+    const state = get();
+    const battle = state.battle;
+    if (!battle || (battle.status !== 'won' && battle.status !== 'lost')) return null;
+    const stars = battleStars(battle);
+    const now = Date.now();
+    const caps = calculateProduction(state.buildings, state.gold, state.elixir, state.lastProductionAt, now).caps;
+    const goldBanked = Math.max(0, Math.min(battle.lootGold, Math.max(0, caps.gold - state.gold)));
+    const elixirBanked = Math.max(0, Math.min(battle.lootElixir, Math.max(0, caps.elixir - state.elixir)));
+    const xpGained = battle.status === 'won' ? 20 + 10 * stars : 5 * stars;
+    const trophiesGained = battle.status === 'won' ? 5 * stars : 0;
+    const army = { ...state.army };
+    for (const [troopId, count] of Object.entries(battle.deployed) as [TroopId, number][]) {
+      army[troopId] = Math.max(0, (army[troopId] ?? 0) - count);
+    }
+    set({
+      battle: null,
+      army,
+      gold: state.gold + goldBanked,
+      elixir: state.elixir + elixirBanked,
+      xp: state.xp + xpGained,
+      infiltrationTrophies: state.infiltrationTrophies + trophiesGained,
+    });
+    get().persist();
+    return {
+      stars,
+      goldBanked,
+      goldLost: battle.lootGold - goldBanked,
+      elixirBanked,
+      elixirLost: battle.lootElixir - elixirBanked,
+      xpGained,
+      trophiesGained,
+    };
   },
 
   runExpedition: async (deployed) => {

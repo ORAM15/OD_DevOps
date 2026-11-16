@@ -162,3 +162,17 @@
 .opponent-search:focus{outline:2px solid #8fae7d;outline-offset:1px}
 .opponent-grid{position:relative;width:100%;aspect-ratio:1/1;margin:12px 0;border:1px solid #b9c4a4;border-radius:12px;background:linear-gradient(135deg,#9dbb7c 0%,#8aa866 50%,#7d9a5c 100%)}
 .opponent-marker{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;width:9%;height:9%;border-radius:6px;color:#fff;font:900 8px Nunito,sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.35)}
+
+/* Battle screen (2026-11-16): full-screen combat view over the village. */
+.battle-screen{position:fixed;inset:0;z-index:40;background:#24301c}
+.battle-canvas{position:absolute;inset:0}
+.battle-hud{position:absolute;inset:0;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;padding:14px;box-sizing:border-box}
+.battle-topbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 14px;border-radius:12px;background:rgba(255,253,246,.94);color:#4d553f;font:900 11px Nunito,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.25);pointer-events:auto}
+.battle-topbar .secondary-action{margin:0 0 0 auto}
+.battle-army-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px;border-radius:12px;background:rgba(255,253,246,.94);box-shadow:0 4px 18px rgba(0,0,0,.25);pointer-events:auto}
+.battle-troop{display:flex;flex-direction:column;gap:2px;min-width:96px;padding:8px 10px;border:2px solid #e3ddc8;border-radius:10px;background:#fffdf4;color:#565d45;font:900 10px Nunito,sans-serif;cursor:pointer}
+.battle-troop small{font-weight:700;color:#a29b85}
+.battle-troop.selected{border-color:#78a95d;background:#eaf2df}
+.battle-troop:disabled{opacity:.55;cursor:default}
+.battle-hint{color:#8b8877;font:700 10px Nunito,sans-serif}
+.battle-feedback{margin:0 0 auto;align-self:center;max-width:420px}
