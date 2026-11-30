@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Clashing DevTools 3D</string>
+
+    <string name="tab_village">Village</string>
+    <string name="tab_learn">Learn</string>
+    <string name="tab_missions">Missions</string>
+    <string name="tab_profile">Profile</string>
+
+    <string name="village_status">Village · bundled web build · local demo mode</string>
+    <string name="village_load_error">The village could not be loaded. Build the web game first (npm run build:android) and rebuild the app.</string>
+
+    <string name="learn_header">Learn DevOps</string>
+    <string name="learn_subheader">Tap a chapter to read it. Complete a chapter to save it in the database.</string>
+    <string name="badge_playable">Playable</string>
+    <string name="badge_preview">Preview</string>
+
+    <string name="mark_complete">Mark chapter complete</string>
+    <string name="chapter_completed">Chapter completed ✓</string>
+    <string name="open_in_village">Open in village</string>
+    <string name="share_progress">Share progress</string>
+    <string name="share_text">I finished the chapter “%1$s” in %2$s!</string>
+    <string name="share_chooser_title">Share your progress</string>
+
+    <string name="missions_header">Daily missions</string>
+    <string name="missions_subheader">Progress is stored in SQLite and survives app restarts.</string>
+    <string name="missions_column_mission">Mission</string>
+    <string name="missions_column_progress">Progress</string>
+
+    <string name="profile_header">Your village</string>
+    <string name="label_build_power">Build Power</string>
+    <string name="label_gold">Gold</string>
+    <string name="label_elixir">Elixir</string>
+    <string name="label_data">Data</string>
+    <string name="label_xp">XP</string>
+    <string name="start_production">Start production service</string>
+    <string name="stop_production">Stop production service</string>
+    <string name="service_running">Production service: running (ticks every 30 seconds)</string>
+    <string name="service_stopped">Production service: stopped</string>
+    <string name="refresh_totals">Refresh totals</string>
+
+    <string name="permission_granted">Notifications: allowed</string>
+    <string name="permission_denied">Notifications: denied — the service still runs, but you will not see its updates</string>
+    <string name="permission_not_granted">Notifications: not granted yet</string>
+    <string name="permission_not_needed">Notifications: no runtime permission needed on this Android version</string>
+
+    <string name="production_channel_name">Production</string>
+    <string name="production_channel_description">Updates while the production service is running</string>
+    <string name="production_notification_title">Village production</string>
+</resources>

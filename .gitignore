@@ -1,10 +1,10 @@
 node_modules/
 build/
 dist/
+dist-android/
 dist-server/
 coverage/
 .DS_Store
 *.log
 .env*
 !.env.example
-dist-android/

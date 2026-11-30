@@ -1,0 +1,9 @@
+# Bundled web game
+
+This directory is populated at build time by the `copyWebGame` Gradle task
+(see `app/build.gradle.kts`). It copies the output of `npm run build:android`
+(repo root, `dist-android/`) here, so the WebView can load the village from
+`file:///android_asset/game/index.html` with no network.
+
+Do not commit the built game files: they are generated, and the task copies
+them fresh on every build. This file only keeps the directory in git.
